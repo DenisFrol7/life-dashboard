@@ -16,10 +16,7 @@ import {
   getSteamLibrarySummary,
   getXboxLibrarySummary,
   importXboxGames,
-  importSteamGames,
   prepareXboxImport,
-  prepareSteamImport,
-  previewSteamImport,
   previewXboxImport,
   syncRecentSteamProgress,
   syncLinkedXboxProgress,
@@ -27,9 +24,6 @@ import {
   type GameLibrary,
   type GameSession,
   type Reference,
-  type SteamImportMatch,
-  type SteamImportPreview,
-  type SteamImportSelection,
   type SteamLibrarySummary,
   type SteamRecentSyncResult,
   type XboxBulkSyncResult,
@@ -44,6 +38,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import { useToast } from "../components/ToastContext";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { getApiErrorMessage } from "../api/client";
+import { SteamImportDialog } from "../components/SteamImportDialog";
 import { GameForm } from "../components/GameForm";
 import { GameSessionForm } from "../components/GameSessionForm";
 import "./GamesPage.css";
@@ -487,7 +482,7 @@ export function GamesPage() {
             <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent || xboxProgressGames === 0} onClick={() => void updateXboxProgress()} title="Обновить достижения и время связанных Xbox-игр"><RefreshCw aria-hidden="true" className={syncingXbox ? "spinning" : undefined} />{syncingXbox ? "Обновляем Xbox…" : "Обновить Xbox"}</button>
             <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error)} onClick={() => setXboxImportOpen(true)}><Download aria-hidden="true" />Импорт Xbox</button>
             <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingSteamRecent || syncingXbox || steamGames === 0} onClick={() => void updateRecentSteamProgress()} title="Обновить недавние игры и загрузить достижения для 10 новых"><RefreshCw aria-hidden="true" className={syncingSteamRecent ? "spinning" : undefined} />{syncingSteamRecent ? "Обновляем Steam…" : "Обновить Steam"}</button>
-            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error)} onClick={() => setSteamImportOpen(true)}><Download aria-hidden="true" />Импорт Steam</button>
+            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent} onClick={() => setSteamImportOpen(true)}><Download aria-hidden="true" />Импорт Steam</button>
           </div></div>
         </div>
       </section>
@@ -768,7 +763,7 @@ export function GamesPage() {
         />
       )}
       {steamImportOpen && (
-        <SteamImportPreviewDialog
+        <SteamImportDialog
           onClose={() => setSteamImportOpen(false)}
           onImported={() => {
             setSteamImportOpen(false);
@@ -973,13 +968,6 @@ function GameQualityDialog({
   );
 }
 
-const steamMatchLabels: Record<SteamImportMatch, string> = {
-  ALREADY_IMPORTED: "Уже в библиотеке",
-  MATCHED: "Найдена карточка",
-  REVIEW: "Нужно проверить",
-  NEW: "Новая игра",
-};
-
 const xboxMatchLabels: Record<XboxImportMatch, string> = {
   ALREADY_IMPORTED: "Уже в библиотеке",
   MATCHED: "Найдена карточка",
@@ -994,397 +982,6 @@ const xboxPlatformLabels: Record<string, string> = {
   XBOX_ONE: "Xbox One",
   XBOX_SERIES: "Xbox Series X|S",
 };
-
-const formatSteamPlaytime = (minutes: number) => {
-  if (minutes <= 0) return "Не запускалась";
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return hours ? `${hours} ч ${remainder} мин` : `${remainder} мин`;
-};
-
-function SteamImportPreviewDialog({
-  onClose,
-  onImported,
-}: {
-  onClose: () => void;
-  onImported: () => void;
-}) {
-  const { showToast } = useToast();
-  const [preview, setPreview] = useState<SteamImportPreview | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [importing, setImporting] = useState(false);
-  const [importProgress, setImportProgress] = useState<{
-    completed: number;
-    total: number;
-  } | null>(null);
-  const [creatingBackup, setCreatingBackup] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<SteamImportMatch | "">("");
-  const [query, setQuery] = useState("");
-  const [excludedAppIds, setExcludedAppIds] = useState<Set<number>>(new Set());
-  const [resolutionByAppId, setResolutionByAppId] = useState<
-    Record<number, NonNullable<SteamImportSelection["resolution"]>>
-  >({});
-
-  const loadPreview = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const loaded = await previewSteamImport();
-      setPreview(loaded);
-      setExcludedAppIds(new Set());
-      setResolutionByAppId(
-        Object.fromEntries(
-          loaded.games
-            .filter((game) => game.match === "MATCHED")
-            .map((game) => [game.appId, "SUGGESTED_MATCH" as const]),
-        ),
-      );
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "Не удалось загрузить библиотеку Steam",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadPreview();
-  }, [loadPreview]);
-
-  const includedGames = useMemo(
-    () =>
-      preview?.games.filter((game) => !excludedAppIds.has(game.appId)) ?? [],
-    [excludedAppIds, preview],
-  );
-
-  const includedSummary = useMemo(
-    () => ({
-      total: includedGames.length,
-      totalPlaytimeMinutes: includedGames.reduce(
-        (total, game) => total + game.playtimeMinutes,
-        0,
-      ),
-      alreadyImported: includedGames.filter(
-        (game) => game.match === "ALREADY_IMPORTED",
-      ).length,
-      matchedExisting: includedGames.filter((game) => game.match === "MATCHED")
-        .length,
-      reviewRequired: includedGames.filter((game) => game.match === "REVIEW")
-        .length,
-      newGames: includedGames.filter((game) => game.match === "NEW").length,
-    }),
-    [includedGames],
-  );
-
-  const selectedForImport = useMemo(
-    () => includedGames.filter((game) => game.match !== "ALREADY_IMPORTED"),
-    [includedGames],
-  );
-  const unresolvedReviews = selectedForImport.filter(
-    (game) => game.match === "REVIEW" && resolutionByAppId[game.appId] == null,
-  );
-
-  const visibleGames = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase("ru-RU");
-    return includedGames.filter(
-      (game) =>
-        (!filter || game.match === filter) &&
-        (!normalized ||
-          game.title.toLocaleLowerCase("ru-RU").includes(normalized) ||
-          game.matchedContentTitle
-            ?.toLocaleLowerCase("ru-RU")
-            .includes(normalized)),
-    );
-  }, [filter, includedGames, query]);
-
-  const excludeGame = (appId: number) => {
-    setExcludedAppIds((current) => {
-      const next = new Set(current);
-      next.add(appId);
-      return next;
-    });
-  };
-
-  const runImport = async () => {
-    if (selectedForImport.length === 0 || unresolvedReviews.length > 0) return;
-    const confirmed = window.confirm(
-      `Импортировать ${selectedForImport.length} игр? Перед записью backend автоматически создаст резервную копию. Данные и горизонтальные обложки загрузятся из RAWG, вертикальные — из SteamGridDB.`,
-    );
-    if (!confirmed) return;
-    setImporting(true);
-    setCreatingBackup(true);
-    setImportError(null);
-    setImportProgress({ completed: 0, total: selectedForImport.length });
-    let processed = 0;
-    try {
-      const selections: SteamImportSelection[] = selectedForImport.map((game) => ({
-        appId: game.appId,
-        ...(game.match === "MATCHED" || game.match === "REVIEW"
-          ? { resolution: resolutionByAppId[game.appId] }
-          : {}),
-      }));
-      const appIds = selections.map((game) => game.appId);
-      const preparation = await prepareSteamImport(appIds);
-      setCreatingBackup(false);
-      const total = {
-        imported: 0,
-        catalogCreated: 0,
-        rawgEnriched: 0,
-        steamGridDbCovers: 0,
-      };
-      const batchSize = 5;
-      for (let offset = 0; offset < selections.length; offset += batchSize) {
-        const batch = selections.slice(offset, offset + batchSize);
-        const result = await importSteamGames(preparation.backupToken, batch);
-        total.imported += result.imported;
-        total.catalogCreated += result.catalogCreated;
-        total.rawgEnriched += result.rawgEnriched;
-        total.steamGridDbCovers += result.steamGridDbCovers;
-        processed = Math.min(offset + batch.length, selections.length);
-        setImportProgress({
-          completed: processed,
-          total: selections.length,
-        });
-      }
-      showToast(
-        `Импортировано: ${total.imported}. RAWG: ${total.rawgEnriched}, SteamGridDB: ${total.steamGridDbCovers}. Бэкап создан.`,
-      );
-      onImported();
-    } catch (reason) {
-      setImportError(
-        reason instanceof Error
-          ? `${reason.message}${processed ? ` Обработано: ${processed} из ${selectedForImport.length}.` : ""}`
-          : "Не удалось импортировать библиотеку Steam",
-      );
-    } finally {
-      setCreatingBackup(false);
-      setImporting(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop">
-      <section className="steam-import-dialog">
-        <div className="form-heading">
-          <div>
-            <p className="eyebrow">Steam Web API</p>
-            <h2>Предпросмотр библиотеки</h2>
-          </div>
-          <button type="button" onClick={onClose} disabled={importing}>
-            ×
-          </button>
-        </div>
-
-        {loading && !preview && (
-          <div className="steam-import-loading">
-            <span />
-            Загружаем библиотеку Steam…
-          </div>
-        )}
-        {error && (
-          <div className="notice error steam-import-error">
-            <strong>Не удалось получить библиотеку</strong>
-            <span>{error}</span>
-            <button className="secondary-button" onClick={() => void loadPreview()}>
-              Повторить
-            </button>
-          </div>
-        )}
-
-        {preview && (
-          <>
-            <p className="steam-import-profile">
-              Профиль <strong>{preview.profileName}</strong> · {includedSummary.total} из{" "}
-              {preview.totalGames} игр ·{" "}
-              {Math.round(includedSummary.totalPlaytimeMinutes / 60).toLocaleString("ru-RU")} ч
-            </p>
-            <div className="steam-import-summary">
-              <div>
-                <span>Всего</span>
-                <strong>{includedSummary.total}</strong>
-              </div>
-              <div>
-                <span>Уже добавлены</span>
-                <strong>{includedSummary.alreadyImported}</strong>
-              </div>
-              <div>
-                <span>Совпадения</span>
-                <strong>{includedSummary.matchedExisting}</strong>
-              </div>
-              <div>
-                <span>Проверить</span>
-                <strong>{includedSummary.reviewRequired}</strong>
-              </div>
-              <div>
-                <span>Новые</span>
-                <strong>{includedSummary.newGames}</strong>
-              </div>
-            </div>
-            <div className="steam-import-controls">
-              <div className="steam-import-tabs">
-                {(
-                  [
-                    ["", "Все"],
-                    ["ALREADY_IMPORTED", "Добавлены"],
-                    ["MATCHED", "Совпадения"],
-                    ["REVIEW", "Проверить"],
-                    ["NEW", "Новые"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    className={filter === value ? "active" : ""}
-                    key={value || "all"}
-                    onClick={() => setFilter(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Найти в предпросмотре"
-              />
-            </div>
-            <div className="steam-import-list">
-              {visibleGames.map((game) => (
-                <article key={game.appId}>
-                  <div className="steam-import-game-icon">
-                    <span>{game.title.slice(0, 1)}</span>
-                    {game.iconUrl && (
-                      <img
-                        src={game.iconUrl}
-                        alt=""
-                        onError={(event) => {
-                          event.currentTarget.style.display = "none";
-                        }}
-                      />
-                    )}
-                  </div>
-                  <div className="steam-import-game-info">
-                    <a
-                      href={`https://store.steampowered.com/app/${game.appId}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {game.title}
-                    </a>
-                    <small>
-                      App ID {game.appId} · {formatSteamPlaytime(game.playtimeMinutes)}
-                      {game.lastPlayedAt
-                        ? ` · запускалась ${new Intl.DateTimeFormat("ru-RU").format(new Date(game.lastPlayedAt))}`
-                        : ""}
-                    </small>
-                    {game.matchedContentTitle && (
-                      <em>В каталоге: {game.matchedContentTitle}</em>
-                    )}
-                  </div>
-                  <div className="steam-import-game-actions">
-                    {(game.match === "MATCHED" || game.match === "REVIEW") && (
-                      <select
-                        className="steam-import-resolution"
-                        value={resolutionByAppId[game.appId] ?? ""}
-                        onChange={(event) => {
-                          const value = event.target.value as
-                            | NonNullable<SteamImportSelection["resolution"]>
-                            | "";
-                          setResolutionByAppId((current) => {
-                            const next = { ...current };
-                            if (value) next[game.appId] = value;
-                            else delete next[game.appId];
-                            return next;
-                          });
-                        }}
-                        disabled={importing}
-                        aria-label={`Способ добавления ${game.title}`}
-                      >
-                        <option value="">Выберите действие</option>
-                        <option value="SUGGESTED_MATCH">
-                          Связать: {game.matchedContentTitle}
-                        </option>
-                        <option value="NEW_GAME">Создать отдельную игру</option>
-                      </select>
-                    )}
-                    <span className={`steam-import-match ${game.match.toLowerCase()}`}>
-                      {steamMatchLabels[game.match]}
-                    </span>
-                    <button
-                      type="button"
-                      className="steam-import-exclude"
-                      aria-label={`Исключить ${game.title} из импорта`}
-                      title="Исключить из импорта"
-                      onClick={() => excludeGame(game.appId)}
-                      disabled={importing}
-                    >
-                      <X />
-                    </button>
-                  </div>
-                </article>
-              ))}
-              {visibleGames.length === 0 && (
-                <p className="muted steam-import-empty">Ничего не найдено.</p>
-              )}
-            </div>
-            <div className="steam-import-footer">
-              <div>
-                <p>
-                  Перед первой записью создаётся один автоматический бэкап. Steam передаёт библиотеку и время, RAWG — данные и горизонтальную обложку, SteamGridDB — вертикальную.
-                </p>
-                {unresolvedReviews.length > 0 && (
-                  <p className="xbox-import-review-warning">
-                    Выберите действие для игр со статусом «Нужно проверить»: {unresolvedReviews.length}.
-                  </p>
-                )}
-                {excludedAppIds.size > 0 && (
-                  <button
-                    type="button"
-                    className="steam-import-restore"
-                    onClick={() => setExcludedAppIds(new Set())}
-                    disabled={importing}
-                  >
-                    Вернуть исключённые ({excludedAppIds.size})
-                  </button>
-                )}
-                {importError && <p className="steam-import-save-error">{importError}</p>}
-              </div>
-              <div className="steam-import-footer-actions">
-                <button
-                  className="secondary-button"
-                  onClick={onClose}
-                  disabled={importing}
-                >
-                  Закрыть
-                </button>
-                <button
-                  className="primary-button"
-                  onClick={() => void runImport()}
-                  disabled={
-                    importing ||
-                    selectedForImport.length === 0 ||
-                    unresolvedReviews.length > 0
-                  }
-                >
-                  {importing
-                    ? creatingBackup
-                      ? "Создаём бэкап…"
-                      : `Импортируем ${importProgress?.completed ?? 0}/${importProgress?.total ?? selectedForImport.length}`
-                    : unresolvedReviews.length > 0
-                      ? `Решить совпадения (${unresolvedReviews.length})`
-                      : `Импортировать (${selectedForImport.length})`}
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </section>
-    </div>
-  );
-}
 
 function XboxImportPreviewDialog({
   onClose,

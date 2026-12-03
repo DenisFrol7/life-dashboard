@@ -1,0 +1,45 @@
+.steam-library-import { display: grid; gap: 16px; min-width: 0; }
+.steam-library-import p { margin: 0; }
+.steam-library-import-profile, .steam-library-import-hint { color: var(--muted); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.steam-library-import-profile strong { color: var(--ink); }
+.steam-library-import-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; min-width: 0; margin: 0; }
+.steam-library-import-summary > div { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-soft); }
+.steam-library-import-summary dt { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.steam-library-import-summary dd { margin: 5px 0 0; color: var(--ink); font-size: 24px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.steam-library-import-fields { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.steam-library-import-fields button, .steam-library-import-error button { min-width: 0; min-height: 44px; padding: 10px 12px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.steam-library-import-tabs { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.steam-library-import-tabs button { flex: 1 1 auto; padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: var(--paper-soft); cursor: pointer; font-size: 13px; }
+.steam-library-import-tabs button[aria-pressed="true"] { border-color: var(--accent-strong); color: var(--ink); background: var(--accent-soft); font-weight: 600; }
+.steam-library-import-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.steam-library-import-list { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.steam-library-import-list > li { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 230px); align-items: start; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-soft); }
+.steam-library-import-icon { position: relative; display: grid; place-items: center; width: 64px; height: 44px; overflow: hidden; border-radius: 7px; color: var(--muted); background: var(--paper); font-size: 20px; font-weight: 600; }
+.steam-library-import-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.steam-library-import-info { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.steam-library-import-info a { display: grid; align-items: center; min-height: 44px; color: var(--accent-dark); font-size: 16px; font-weight: 600; line-height: 1.5; text-decoration: none; }
+.steam-library-import-info a:hover { text-decoration: underline; }
+.steam-library-import-info p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.steam-library-import-info .steam-library-import-catalog { color: var(--ink); }
+.steam-library-import-actions { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; gap: 10px; min-width: 0; }
+.steam-library-import-actions > label { grid-column: 1 / -1; }
+.steam-library-import-match { justify-self: start; min-width: 0; padding: 5px 8px; border-radius: 7px; color: var(--accent-dark); background: var(--accent-soft); font-size: 12px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.steam-library-import-match[data-match="ALREADY_IMPORTED"] { color: #52635a; background: #e9eeeb; }
+.steam-library-import-match[data-match="MATCHED"] { color: #345c3c; background: #e6f0e4; }
+.steam-library-import-match[data-match="REVIEW"] { color: #825a29; background: #f7ead8; }
+.steam-library-import-actions .steam-library-import-exclude { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--paper); cursor: pointer; }
+.steam-library-import-exclude svg { width: 18px; height: 18px; }
+.steam-library-import-review { display: grid; gap: 10px; justify-items: start; min-width: 0; padding: 12px; border: 1px solid #e6d0b1; border-radius: 10px; color: #825a29; background: #fcf4e9; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.steam-library-import-empty { padding: 20px 0; color: var(--muted); font-size: 14px; line-height: 1.6; text-align: center; }
+.steam-library-import-footer { display: grid; grid-column: 1 / -1; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.steam-library-import-footer progress { width: 100%; height: 8px; accent-color: var(--accent-strong); }
+.steam-library-import-error { display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid #e7c7c1; border-radius: 10px; color: #a15245; background: #f8eae7; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.steam-library-import-error button { justify-self: start; }
+.steam-library-import .async-state { min-width: 0; font-size: 14px; }
+html[data-theme="dark"] .steam-library-import-match[data-match="ALREADY_IMPORTED"] { color: #b7c8bd; background: #1c2b23; }
+html[data-theme="dark"] .steam-library-import-match[data-match="MATCHED"] { color: #87d69f; background: #10291a; }
+html[data-theme="dark"] .steam-library-import-match[data-match="REVIEW"], html[data-theme="dark"] .steam-library-import-review { border-color: #76553b; color: #efc49b; background: #302318; }
+html[data-theme="dark"] .steam-library-import-error { border-color: #63383a; color: #efb8b5; background: #281719; }
+@media (max-width: 900px) { .steam-library-import-list > li { grid-template-columns: 64px minmax(0, 1fr); } .steam-library-import-actions { grid-column: 1 / -1; } }
+@media (max-width: 700px) { .steam-library-import-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .steam-library-import-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .steam-library-import-list > li { padding: 12px; } .steam-library-import-review button { width: 100%; } }
