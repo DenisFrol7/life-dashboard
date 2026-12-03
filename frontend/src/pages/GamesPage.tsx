@@ -34,6 +34,7 @@ import { useLatestRequest } from "../hooks/useLatestRequest";
 import { getApiErrorMessage } from "../api/client";
 import { XboxImportDialog } from "../components/XboxImportDialog";
 import { SteamImportDialog } from "../components/SteamImportDialog";
+import { GameQualityDialog, type GameQualityIssueKind, type GameQualityRow } from "../components/GameQualityDialog";
 import { GameForm } from "../components/GameForm";
 import { GameSessionForm } from "../components/GameSessionForm";
 import "./GamesPage.css";
@@ -53,18 +54,6 @@ const supportsXboxProgress = (entry: GameLibrary) =>
   (entry.platform.code === "PC" &&
     ["MICROSOFT_STORE", "GAME_PASS"].includes(entry.source.code));
 type AchievementProvider = "XBOX" | "STEAM";
-type GameQualityIssueKind =
-  | "RAWG"
-  | "COVER"
-  | "STEAM_LINK"
-  | "XBOX_LINK"
-  | "STEAM_PROGRESS"
-  | "XBOX_PROGRESS"
-  | "XBOX_DETAILS";
-type GameQualityRow = {
-  game: Game;
-  issues: GameQualityIssueKind[];
-};
 type GameFilters = {
   query: string;
   status: LibraryStatus | "GAME_PASS" | "";
@@ -75,15 +64,6 @@ type GameFilters = {
 const GAME_FILTERS_STORAGE_KEY = "life-dashboard.games.filters";
 const GAME_VISIBLE_COUNT_STORAGE_KEY = "life-dashboard.games.visible-count";
 const GAME_PAGE_SIZE = 50;
-const gameQualityIssueLabels: Record<GameQualityIssueKind, string> = {
-  RAWG: "Нет RAWG",
-  COVER: "Нет вертикальной обложки",
-  STEAM_LINK: "Steam не привязан",
-  XBOX_LINK: "Xbox не привязан",
-  STEAM_PROGRESS: "Steam-достижения не проверены",
-  XBOX_PROGRESS: "Xbox-достижения не проверены",
-  XBOX_DETAILS: "Нет списка Xbox",
-};
 const gameFilterStatuses = new Set<LibraryStatus | "GAME_PASS" | "">([
   "",
   "NOT_STARTED",
@@ -797,168 +777,6 @@ export function GamesPage() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function GameQualityDialog({
-  rows,
-  totalGames,
-  onClose,
-  onOpenGame,
-}: {
-  rows: GameQualityRow[];
-  totalGames: number;
-  onClose: () => void;
-  onOpenGame: (gameId: number) => void;
-}) {
-  const [filter, setFilter] = useState<GameQualityIssueKind | "ALL">("ALL");
-  const [query, setQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(GAME_PAGE_SIZE);
-  const issueCount = (kind: GameQualityIssueKind) =>
-    rows.filter((row) => row.issues.includes(kind)).length;
-  const linkedIssues = rows.filter((row) =>
-    row.issues.some((issue) => issue === "STEAM_LINK" || issue === "XBOX_LINK"),
-  ).length;
-  const progressIssues = rows.filter((row) =>
-    row.issues.some(
-      (issue) => issue === "STEAM_PROGRESS" || issue === "XBOX_PROGRESS",
-    ),
-  ).length;
-  const normalizedQuery = query.trim().toLocaleLowerCase("ru-RU");
-  const filtered = rows.filter(
-    (row) =>
-      (filter === "ALL" || row.issues.includes(filter)) &&
-      (!normalizedQuery ||
-        row.game.title.toLocaleLowerCase("ru-RU").includes(normalizedQuery)),
-  );
-  const visibleRows = filtered.slice(0, visibleCount);
-  const setQualityFilter = (value: GameQualityIssueKind | "ALL") => {
-    setFilter(value);
-    setVisibleCount(GAME_PAGE_SIZE);
-  };
-
-  return (
-    <div className="modal-backdrop">
-      <section className="game-quality-dialog">
-        <div className="form-heading">
-          <div>
-            <p className="eyebrow">Контроль данных</p>
-            <h2>Проверка игровой библиотеки</h2>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Закрыть">
-            ×
-          </button>
-        </div>
-        <p className="game-quality-description">
-          Проверено {totalGames} игр. Откройте игру из списка, чтобы дополнить
-          данные или выполнить синхронизацию.
-        </p>
-        <div className="game-quality-summary">
-          <div>
-            <span>Требуют внимания</span>
-            <strong>{rows.length}</strong>
-          </div>
-          <div>
-            <span>Без RAWG</span>
-            <strong>{issueCount("RAWG")}</strong>
-          </div>
-          <div>
-            <span>Без обложки</span>
-            <strong>{issueCount("COVER")}</strong>
-          </div>
-          <div>
-            <span>Нет привязки</span>
-            <strong>{linkedIssues}</strong>
-          </div>
-          <div>
-            <span>Нет синхронизации</span>
-            <strong>{progressIssues}</strong>
-          </div>
-        </div>
-        <div className="game-quality-controls">
-          <div className="steam-import-tabs">
-            <button
-              className={filter === "ALL" ? "active" : ""}
-              onClick={() => setQualityFilter("ALL")}
-            >
-              Все · {rows.length}
-            </button>
-            {(
-              [
-                ["RAWG", "RAWG"],
-                ["COVER", "Обложки"],
-                ["STEAM_LINK", "Steam-связь"],
-                ["XBOX_LINK", "Xbox-связь"],
-                ["STEAM_PROGRESS", "Steam-достижения"],
-                ["XBOX_PROGRESS", "Xbox-достижения"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                className={filter === value ? "active" : ""}
-                key={value}
-                onClick={() => setQualityFilter(value)}
-              >
-                {label} · {issueCount(value)}
-              </button>
-            ))}
-          </div>
-          <input
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setVisibleCount(GAME_PAGE_SIZE);
-            }}
-            placeholder="Найти игру"
-          />
-        </div>
-        {visibleRows.length > 0 ? (
-          <div className="game-quality-list">
-            {visibleRows.map(({ game, issues }) => (
-              <button key={game.id} onClick={() => onOpenGame(game.id)}>
-                <span
-                  className="game-quality-cover"
-                  style={
-                    game.coverUrl
-                      ? { backgroundImage: `url(${game.coverUrl})` }
-                      : undefined
-                  }
-                >
-                  {game.title.slice(0, 1)}
-                </span>
-                <span className="game-quality-info">
-                  <strong>{game.title}</strong>
-                  <small>{game.releaseYear ?? "Год не указан"}</small>
-                  <span>
-                    {issues.map((issue) => (
-                      <em className={issue.toLowerCase()} key={issue}>
-                        {gameQualityIssueLabels[issue]}
-                      </em>
-                    ))}
-                  </span>
-                </span>
-                <b>Открыть →</b>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="game-quality-empty">
-            {rows.length === 0
-              ? "Все игры заполнены и синхронизированы."
-              : "По выбранному фильтру игр не найдено."}
-          </div>
-        )}
-        {visibleCount < filtered.length && (
-          <button
-            className="secondary-button movie-load-more"
-            onClick={() =>
-              setVisibleCount((current) => current + GAME_PAGE_SIZE)
-            }
-          >
-            Показать ещё 50
-          </button>
-        )}
-      </section>
     </div>
   );
 }
