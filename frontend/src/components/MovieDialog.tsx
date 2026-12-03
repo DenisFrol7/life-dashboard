@@ -18,6 +18,13 @@ export function MovieDialog({ title, eyebrow, children, actions, onClose, onSubm
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useEffect(() => {
+    if (!closeDisabled) return
+    // Disabling the focused control can move focus outside the dialog.
+    const preventEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') event.preventDefault() }
+    document.addEventListener('keydown', preventEscape, true)
+    return () => document.removeEventListener('keydown', preventEscape, true)
+  }, [closeDisabled])
+  useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
     const viewport = window.visualViewport

@@ -1,0 +1,6 @@
+.settings-import-file { display: grid; gap: 7px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-soft); overflow-wrap: anywhere; }
+.settings-import-file span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.settings-import-file strong { color: var(--ink); font-size: 16px; line-height: 1.5; }
+.settings-import-warning { margin: 0; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
+.movie-dialog-actions .settings-import-confirm { padding: 10px 8px; border-color: #ddbcbc; color: #984e4e; background: #f7e9e9; }
+html[data-theme="dark"] .movie-dialog-actions .settings-import-confirm { border-color: #63383a; color: #efb8b5; background: #281719; }

@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '../api/client'
 import { ErrorState, LoadingState } from '../components/AsyncState'
 import { useToday } from '../hooks/useToday'
 import { useLatestRequest } from '../hooks/useLatestRequest'
+import './DashboardPage.css'
 
 const formatDistance = (meters: number | null) => meters == null ? 'Нет данных' : `${(meters / 1000).toFixed(1)} км`
 const formatDuration = (minutes: number) => minutes > 0 ? `${Math.floor(minutes / 60)} ч ${minutes % 60} мин` : 'Нет данных'
@@ -36,46 +37,42 @@ export function DashboardPage() {
   }, [requests])
   useEffect(() => { void load(); return () => requests.invalidate() }, [load, requests, today])
 
-  if (loading && !data) return <LoadingState message="Загружаем сводку дня…" />
-  if (error || !data) return <ErrorState title="Не удалось загрузить обзор" message={error ?? 'Данные не получены.'} onRetry={() => void load()} />
+  if (loading && !data) return <div className="dashboard-page dashboard-state"><LoadingState message="Загружаем сводку дня…" /></div>
+  if (error || !data) return <div className="dashboard-page dashboard-state"><ErrorState title="Не удалось загрузить обзор" message={error ?? 'Данные не получены.'} onRetry={() => void load()} /></div>
 
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'full' }).format(new Date(`${data.date}T12:00:00`))
   const mediaTotal = data.media.currentMovies + data.media.currentSeries + data.media.currentAnime + data.media.currentGames
   const greeting = getGreeting(new Date().getHours())
 
   return (
-    <div className="page-stack dashboard-page">
-      <section className="welcome-card">
+    <div className="dashboard-page">
+      <section className="dashboard-welcome">
         <div className="dashboard-welcome-copy">
           <p className="eyebrow">Сегодня, {date}</p>
           <h2>{greeting}</h2>
           <p>Короткая сводка активности, планов и отдыха за сегодняшний день.</p>
-          <Link className="dashboard-text-link" to="/journal">Открыть журнал активности <ArrowRight /></Link>
         </div>
-        <div className="progress-ring" style={{ '--progress': `${data.habits.completionPercent * 3.6}deg` } as CSSProperties}>
+        <Link className="dashboard-progress-ring" to="/habits" aria-label={`Выполнено ${Math.round(data.habits.completionPercent)}% привычек. Открыть привычки`} style={{ '--progress': `${data.habits.completionPercent * 3.6}deg` } as CSSProperties}>
           <span>{Math.round(data.habits.completionPercent)}%</span><small>привычек</small>
-        </div>
+        </Link>
+        <Link className="dashboard-text-link" to="/journal">Открыть журнал активности <ArrowRight aria-hidden="true" /></Link>
       </section>
 
-      <section className="metrics-grid" aria-label="Показатели за сегодня">
-        <div className="metrics-column">
-          <Metric to="/activity" icon={<Footprints />} tone="mint" label="Шаги" value={data.activity.steps?.toLocaleString('ru-RU') ?? '—'} note={formatDistance(data.activity.distanceMeters)} />
-          <Metric to="/sleep" icon={<Moon />} tone="violet" label="Сон" value={formatDuration(data.sleep.durationMinutes)} note={data.sleep.qualityRating ? `Качество ${data.sleep.qualityRating}/5` : 'Нет оценки'} />
-        </div>
-        <div className="metrics-column">
-          <Metric to="/habits" icon={<ListChecks />} tone="amber" label="Привычки" value={`${data.habits.completed} из ${data.habits.scheduled}`} note={data.habits.skipped ? `Пропущено: ${data.habits.skipped}` : 'Без пропусков'} />
-          <Metric to="/games" icon={<Gamepad2 />} tone="blue" label="Игровое время" value={formatDuration(data.gaming.durationMinutes)} note={`${data.gaming.sessions} ${sessionWord(data.gaming.sessions)}`} />
-        </div>
+      <section className="dashboard-metrics" aria-label="Показатели за сегодня">
+        <Metric to="/activity" icon={<Footprints />} tone="mint" label="Шаги" value={data.activity.steps?.toLocaleString('ru-RU') ?? '—'} note={formatDistance(data.activity.distanceMeters)} />
+        <Metric to="/sleep" icon={<Moon />} tone="violet" label="Сон" value={formatDuration(data.sleep.durationMinutes)} note={data.sleep.qualityRating ? `Качество ${data.sleep.qualityRating}/5` : 'Нет оценки'} />
+        <Metric to="/habits" icon={<ListChecks />} tone="amber" label="Привычки" value={`${data.habits.completed} из ${data.habits.scheduled}`} note={data.habits.skipped ? `Пропущено: ${data.habits.skipped}` : 'Без пропусков'} />
+        <Metric to="/games" icon={<Gamepad2 />} tone="blue" label="Игровое время" value={formatDuration(data.gaming.durationMinutes)} note={`${data.gaming.sessions} ${sessionWord(data.gaming.sessions)}`} />
       </section>
 
       <section className="dashboard-main-grid">
-        <article className="panel dashboard-schedule">
+        <article className="dashboard-panel dashboard-schedule">
           <PanelHeading eyebrow="Расписание" title="Сегодня" count={data.calendar.scheduled} to="/calendar" />
           <ScheduleRow icon={<CalendarDays />} tone="blue" title="События" note="Запланировано на сегодня" value={data.calendar.events} />
           <ScheduleRow icon={<CheckSquare2 />} tone="amber" title="Задачи" note={`Выполнено: ${data.calendar.completedTasks}`} value={data.calendar.pendingTasks} suffix="осталось" />
           <ScheduleRow icon={<AlarmClock />} tone="violet" title="Напоминания" note="Требуют внимания сегодня" value={data.calendar.reminders} />
         </article>
-        <article className="panel dashboard-media">
+        <article className="dashboard-panel dashboard-media">
           <PanelHeading eyebrow="Медиатека" title="Сейчас в процессе" count={mediaTotal} />
           <MediaRow to="/movies" label="Фильмы" value={data.media.currentMovies} color="coral" />
           <MediaRow to="/series" label="Сериалы" value={data.media.currentSeries} paused={data.media.pausedSeries} color="blue" />
@@ -90,25 +87,25 @@ export function DashboardPage() {
 }
 
 function Metric({ to, icon, tone, label, value, note }: { to: string; icon: ReactNode; tone: string; label: string; value: string; note: string }) {
-  return <Link className="metric-card dashboard-card-link" to={to}><span className={`metric-icon ${tone}`}>{icon}</span><div><small>{label}</small><strong>{value}</strong><p>{note}</p></div><ArrowRight className="dashboard-arrow" /></Link>
+  return <Link className="dashboard-metric" to={to}><span className={`dashboard-metric-icon ${tone}`} aria-hidden="true">{icon}</span><small>{label}</small><strong>{value}</strong><p>{note}</p><ArrowRight className="dashboard-arrow" aria-hidden="true" /></Link>
 }
 
 function PanelHeading({ eyebrow, title, count, to }: { eyebrow: string; title: string; count: number; to?: string }) {
-  return <div className="panel-heading"><div><p className="eyebrow">{eyebrow}</p><h3>{title}</h3></div><div className="dashboard-heading-actions"><span className="pill">{count}</span>{to && <Link to={to}>Открыть <ArrowRight /></Link>}</div></div>
+  return <div className="dashboard-panel-heading"><div><p className="eyebrow">{eyebrow}</p><h3>{title}</h3></div><div className="dashboard-heading-actions"><span className="dashboard-count">{count.toLocaleString('ru-RU')}</span>{to && <Link to={to} aria-label="Открыть календарь">Открыть <ArrowRight aria-hidden="true" /></Link>}</div></div>
 }
 
 function ScheduleRow({ icon, tone, title, note, value, suffix }: { icon: ReactNode; tone: string; title: string; note: string; value: number; suffix?: string }) {
-  return <div className="list-row"><span className={`list-icon ${tone}`}>{icon}</span><div><strong>{title}</strong><small>{note}</small></div><b>{value}{suffix && <small>{suffix}</small>}</b></div>
+  return <div className="dashboard-schedule-row"><span className={`dashboard-list-icon ${tone}`} aria-hidden="true">{icon}</span><div><strong>{title}</strong><small>{note}</small></div><b>{value.toLocaleString('ru-RU')}{suffix && <small>{suffix}</small>}</b></div>
 }
 
 function MediaRow({ to, label, value, paused, color }: { to: string; label: string; value: number; paused?: number; color: string }) {
   const Icon = label === 'Фильмы' ? Film : label === 'Сериалы' ? Tv : label === 'Игры' ? Gamepad2 : Clapperboard
-  return <Link className="media-row" to={to}><span className={`media-type-icon ${color}`}><Icon /></span><strong>{label}</strong><span>{value} активно{paused ? ` · ${paused} на паузе` : ''}</span><ArrowRight /></Link>
+  return <Link className="dashboard-media-row" to={to}><span className={`dashboard-media-icon ${color}`} aria-hidden="true"><Icon /></span><strong>{label}</strong><span className="dashboard-media-status">{value.toLocaleString('ru-RU')} активно{paused ? ` · ${paused.toLocaleString('ru-RU')} на паузе` : ''}</span><ArrowRight aria-hidden="true" /></Link>
 }
 
 function DashboardShortcut({ to, eyebrow, title, text, action, accent = false }: { to: string; eyebrow: string; title: string; text: string; action: string; accent?: boolean }) {
   const Icon = accent ? NotebookPen : Clock3
-  return <Link className={`dashboard-shortcut${accent ? ' accent' : ''}`} to={to}><span className="dashboard-shortcut-icon"><Icon /></span><div><p className="eyebrow">{eyebrow}</p><h3>{title}</h3><p>{text}</p></div><span>{action} <ArrowRight /></span></Link>
+  return <Link className={`dashboard-shortcut${accent ? ' accent' : ''}`} to={to}><span className="dashboard-shortcut-icon" aria-hidden="true"><Icon /></span><div><p className="eyebrow">{eyebrow}</p><h3>{title}</h3><p>{text}</p></div><span>{action} <ArrowRight aria-hidden="true" /></span></Link>
 }
 
 function sessionWord(count: number): ReactNode {
