@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { ChevronDown, Download, Gamepad2, Heart, ListChecks, Plus, RefreshCw, Search, X } from "lucide-react";
+import { ChevronDown, Download, Gamepad2, Heart, ListChecks, Plus, RefreshCw, Search } from "lucide-react";
 import {
   getGameCatalog,
   getGameLibrary,
@@ -15,9 +15,6 @@ import {
   getSources,
   getSteamLibrarySummary,
   getXboxLibrarySummary,
-  importXboxGames,
-  prepareXboxImport,
-  previewXboxImport,
   syncRecentSteamProgress,
   syncLinkedXboxProgress,
   type Game,
@@ -27,9 +24,6 @@ import {
   type SteamLibrarySummary,
   type SteamRecentSyncResult,
   type XboxBulkSyncResult,
-  type XboxImportMatch,
-  type XboxImportPreview,
-  type XboxImportSelection,
   type XboxProgress,
   type XboxProgressInput,
 } from "../api/games";
@@ -38,6 +32,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import { useToast } from "../components/ToastContext";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { getApiErrorMessage } from "../api/client";
+import { XboxImportDialog } from "../components/XboxImportDialog";
 import { SteamImportDialog } from "../components/SteamImportDialog";
 import { GameForm } from "../components/GameForm";
 import { GameSessionForm } from "../components/GameSessionForm";
@@ -480,7 +475,7 @@ export function GamesPage() {
           <div className="games-catalog-filters"><label>Платформа<select value={platform} onChange={event => { setPlatform(event.target.value); setVisibleCount(GAME_PAGE_SIZE); }}><option value="">Все платформы</option>{platforms.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Источник<select value={source} onChange={event => { setSource(event.target.value); setVisibleCount(GAME_PAGE_SIZE); }}><option value="">Все источники</option>{sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
           <div className="games-catalog-tools"><button type="button" className="games-catalog-tools-toggle" aria-expanded={toolsExpanded} aria-controls="games-catalog-tools" onClick={() => setToolsExpanded(value => !value)}>Импорт и синхронизация<ChevronDown aria-hidden="true" /></button><div id="games-catalog-tools" className="games-catalog-tools-actions" data-expanded={toolsExpanded}>
             <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent || xboxProgressGames === 0} onClick={() => void updateXboxProgress()} title="Обновить достижения и время связанных Xbox-игр"><RefreshCw aria-hidden="true" className={syncingXbox ? "spinning" : undefined} />{syncingXbox ? "Обновляем Xbox…" : "Обновить Xbox"}</button>
-            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error)} onClick={() => setXboxImportOpen(true)}><Download aria-hidden="true" />Импорт Xbox</button>
+            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent} onClick={() => setXboxImportOpen(true)}><Download aria-hidden="true" />Импорт Xbox</button>
             <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingSteamRecent || syncingXbox || steamGames === 0} onClick={() => void updateRecentSteamProgress()} title="Обновить недавние игры и загрузить достижения для 10 новых"><RefreshCw aria-hidden="true" className={syncingSteamRecent ? "spinning" : undefined} />{syncingSteamRecent ? "Обновляем Steam…" : "Обновить Steam"}</button>
             <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent} onClick={() => setSteamImportOpen(true)}><Download aria-hidden="true" />Импорт Steam</button>
           </div></div>
@@ -772,7 +767,7 @@ export function GamesPage() {
         />
       )}
       {xboxImportOpen && (
-        <XboxImportPreviewDialog
+        <XboxImportDialog
           onClose={() => setXboxImportOpen(false)}
           onImported={() => {
             setXboxImportOpen(false);
@@ -962,456 +957,6 @@ function GameQualityDialog({
           >
             Показать ещё 50
           </button>
-        )}
-      </section>
-    </div>
-  );
-}
-
-const xboxMatchLabels: Record<XboxImportMatch, string> = {
-  ALREADY_IMPORTED: "Уже в библиотеке",
-  MATCHED: "Найдена карточка",
-  REVIEW: "Нужно проверить",
-  NEW: "Новая игра",
-};
-
-const xboxPlatformLabels: Record<string, string> = {
-  PC: "PC",
-  ORIGINAL_XBOX: "Original Xbox",
-  XBOX_360: "Xbox 360",
-  XBOX_ONE: "Xbox One",
-  XBOX_SERIES: "Xbox Series X|S",
-};
-
-function XboxImportPreviewDialog({
-  onClose,
-  onImported,
-}: {
-  onClose: () => void;
-  onImported: () => void;
-}) {
-  const { showToast } = useToast();
-  const [preview, setPreview] = useState<XboxImportPreview | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [importing, setImporting] = useState(false);
-  const [creatingBackup, setCreatingBackup] = useState(false);
-  const [importProgress, setImportProgress] = useState<{
-    completed: number;
-    total: number;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<XboxImportMatch | "">("");
-  const [query, setQuery] = useState("");
-  const [excludedTitleIds, setExcludedTitleIds] = useState<Set<number>>(
-    new Set(),
-  );
-  const [sourceByTitleId, setSourceByTitleId] = useState<
-    Record<number, XboxImportSelection["sourceCode"]>
-  >({});
-  const [resolutionByTitleId, setResolutionByTitleId] = useState<
-    Record<number, NonNullable<XboxImportSelection["resolution"]>>
-  >({});
-
-  const loadPreview = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const loaded = await previewXboxImport();
-      setPreview(loaded);
-      setExcludedTitleIds(new Set());
-      setResolutionByTitleId({});
-      setSourceByTitleId(
-        Object.fromEntries(
-          loaded.games.map((game) => [game.titleId, game.suggestedSourceCode]),
-        ),
-      );
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "Не удалось загрузить историю Xbox",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadPreview();
-  }, [loadPreview]);
-
-  const includedGames = useMemo(
-    () =>
-      preview?.games.filter((game) => !excludedTitleIds.has(game.titleId)) ?? [],
-    [excludedTitleIds, preview],
-  );
-  const selectedForImport = useMemo(
-    () => includedGames.filter((game) => game.match !== "ALREADY_IMPORTED"),
-    [includedGames],
-  );
-  const unresolvedReviews = selectedForImport.filter(
-    (game) =>
-      game.match === "REVIEW" && resolutionByTitleId[game.titleId] == null,
-  );
-  const includedSummary = useMemo(
-    () => ({
-      total: includedGames.length,
-      alreadyImported: includedGames.filter(
-        (game) => game.match === "ALREADY_IMPORTED",
-      ).length,
-      matchedExisting: includedGames.filter((game) => game.match === "MATCHED")
-        .length,
-      reviewRequired: includedGames.filter((game) => game.match === "REVIEW")
-        .length,
-      newGames: includedGames.filter((game) => game.match === "NEW").length,
-    }),
-    [includedGames],
-  );
-  const visibleGames = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase("ru-RU");
-    return includedGames.filter(
-      (game) =>
-        (!filter || game.match === filter) &&
-        (!normalized ||
-          game.title.toLocaleLowerCase("ru-RU").includes(normalized) ||
-          game.matchedContentTitle
-            ?.toLocaleLowerCase("ru-RU")
-            .includes(normalized)),
-    );
-  }, [filter, includedGames, query]);
-
-  const excludeGame = (titleId: number) => {
-    setExcludedTitleIds((current) => {
-      const next = new Set(current);
-      next.add(titleId);
-      return next;
-    });
-  };
-
-  const setAllSources = (sourceCode: XboxImportSelection["sourceCode"]) => {
-    setSourceByTitleId((current) => ({
-      ...current,
-      ...Object.fromEntries(
-        selectedForImport.map((game) => [game.titleId, sourceCode]),
-      ),
-    }));
-  };
-
-  const setAllStoreSources = () => {
-    setSourceByTitleId((current) => ({
-      ...current,
-      ...Object.fromEntries(
-        selectedForImport.map((game) => [
-          game.titleId,
-          game.platformCode === "PC" ? "MICROSOFT_STORE" : "XBOX_STORE",
-        ]),
-      ),
-    }));
-  };
-
-  const runImport = async () => {
-    if (selectedForImport.length === 0 || unresolvedReviews.length > 0) return;
-    const confirmed = window.confirm(
-      `Импортировать ${selectedForImport.length} игр из истории Xbox? Перед записью backend автоматически создаст резервную копию. Проверьте источник Microsoft/Xbox Store или Game Pass у выбранных игр.`,
-    );
-    if (!confirmed) return;
-    setImporting(true);
-    setCreatingBackup(true);
-    setImportError(null);
-    setImportProgress({ completed: 0, total: selectedForImport.length });
-    let processed = 0;
-    try {
-      const selections: XboxImportSelection[] = selectedForImport.map((game) => ({
-        titleId: game.titleId,
-        sourceCode: sourceByTitleId[game.titleId] ?? game.suggestedSourceCode,
-        ...(game.match === "REVIEW"
-          ? { resolution: resolutionByTitleId[game.titleId] }
-          : {}),
-      }));
-      const preparation = await prepareXboxImport(
-        selections.map((game) => game.titleId),
-      );
-      setCreatingBackup(false);
-      const total = {
-        imported: 0,
-        catalogCreated: 0,
-        rawgEnriched: 0,
-        steamGridDbCovers: 0,
-      };
-      const batchSize = 5;
-      for (let offset = 0; offset < selections.length; offset += batchSize) {
-        const batch = selections.slice(offset, offset + batchSize);
-        const result = await importXboxGames(preparation.backupToken, batch);
-        total.imported += result.imported;
-        total.catalogCreated += result.catalogCreated;
-        total.rawgEnriched += result.rawgEnriched;
-        total.steamGridDbCovers += result.steamGridDbCovers;
-        processed = Math.min(offset + batch.length, selections.length);
-        setImportProgress({ completed: processed, total: selections.length });
-      }
-      showToast(
-        `Импортировано: ${total.imported}. RAWG: ${total.rawgEnriched}, SteamGridDB: ${total.steamGridDbCovers}. Бэкап создан.`,
-      );
-      onImported();
-    } catch (reason) {
-      setImportError(
-        reason instanceof Error
-          ? `${reason.message}${processed ? ` Обработано: ${processed} из ${selectedForImport.length}.` : ""}`
-          : "Не удалось импортировать историю Xbox",
-      );
-    } finally {
-      setCreatingBackup(false);
-      setImporting(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop">
-      <section className="steam-import-dialog xbox-import-dialog">
-        <div className="form-heading">
-          <div>
-            <p className="eyebrow">OpenXBL</p>
-            <h2>Предпросмотр истории Xbox</h2>
-          </div>
-          <button type="button" onClick={onClose} disabled={importing}>
-            ×
-          </button>
-        </div>
-
-        {loading && !preview && (
-          <div className="steam-import-loading">
-            <span />
-            Загружаем историю Xbox…
-          </div>
-        )}
-        {error && (
-          <div className="notice error steam-import-error">
-            <strong>Не удалось получить историю Xbox</strong>
-            <span>{error}</span>
-            <button className="secondary-button" onClick={() => void loadPreview()}>
-              Повторить
-            </button>
-          </div>
-        )}
-
-        {preview && (
-          <>
-            <p className="steam-import-profile">
-              История профиля · {includedSummary.total} из {preview.totalGames} игр Xbox-профиля
-            </p>
-            <div className="steam-import-summary">
-              <div>
-                <span>Всего</span>
-                <strong>{includedSummary.total}</strong>
-              </div>
-              <div>
-                <span>Уже добавлены</span>
-                <strong>{includedSummary.alreadyImported}</strong>
-              </div>
-              <div>
-                <span>Совпадения</span>
-                <strong>{includedSummary.matchedExisting}</strong>
-              </div>
-              <div>
-                <span>Проверить</span>
-                <strong>{includedSummary.reviewRequired}</strong>
-              </div>
-              <div>
-                <span>Новые</span>
-                <strong>{includedSummary.newGames}</strong>
-              </div>
-            </div>
-            <div className="xbox-import-source-defaults">
-              <span>Источник для добавляемых:</span>
-              <button type="button" onClick={setAllStoreSources}>
-                Все — магазин
-              </button>
-              <button type="button" onClick={() => setAllSources("GAME_PASS")}>
-                Все — Game Pass
-              </button>
-            </div>
-            <div className="steam-import-controls">
-              <div className="steam-import-tabs">
-                {(
-                  [
-                    ["", "Все"],
-                    ["ALREADY_IMPORTED", "Добавлены"],
-                    ["MATCHED", "Совпадения"],
-                    ["REVIEW", "Проверить"],
-                    ["NEW", "Новые"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    className={filter === value ? "active" : ""}
-                    key={value || "all"}
-                    onClick={() => setFilter(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Найти в предпросмотре"
-              />
-            </div>
-            <div className="steam-import-list xbox-import-list">
-              {visibleGames.map((game) => (
-                <article key={game.titleId}>
-                  <div className="steam-import-game-icon">
-                    <span>{game.title.slice(0, 1)}</span>
-                    {game.imageUrl && (
-                      <img
-                        src={game.imageUrl}
-                        alt=""
-                        onError={(event) => {
-                          event.currentTarget.style.display = "none";
-                        }}
-                      />
-                    )}
-                  </div>
-                  <div className="steam-import-game-info">
-                    <strong className="xbox-import-title">{game.title}</strong>
-                    <small>
-                      {xboxPlatformLabels[game.platformCode] ?? game.platformCode} · Title ID{" "}
-                      {game.titleId} ·{" "}
-                      {game.totalAchievements > 0
-                        ? `${game.unlockedAchievements}/${game.totalAchievements} достижений`
-                        : `получено достижений: ${game.unlockedAchievements}`}
-                      {game.totalGamerscore > 0
-                        ? ` · ${game.earnedGamerscore}/${game.totalGamerscore} G`
-                        : ""}
-                      {game.lastPlayedAt
-                        ? ` · запускалась ${new Intl.DateTimeFormat("ru-RU").format(new Date(game.lastPlayedAt))}`
-                        : ""}
-                    </small>
-                    {game.sharedAchievementSet && (
-                      <em>Общий набор достижений PC и Xbox</em>
-                    )}
-                    {game.matchedContentTitle && (
-                      <em>В каталоге: {game.matchedContentTitle}</em>
-                    )}
-                  </div>
-                  <div className="steam-import-game-actions xbox-import-game-actions">
-                    {game.match === "REVIEW" && (
-                      <select
-                        className="xbox-import-resolution"
-                        value={resolutionByTitleId[game.titleId] ?? ""}
-                        onChange={(event) => {
-                          const value = event.target.value as
-                            | NonNullable<XboxImportSelection["resolution"]>
-                            | "";
-                          setResolutionByTitleId((current) => {
-                            const next = { ...current };
-                            if (value) next[game.titleId] = value;
-                            else delete next[game.titleId];
-                            return next;
-                          });
-                        }}
-                        disabled={importing}
-                        aria-label={`Способ добавления ${game.title}`}
-                      >
-                        <option value="">Выберите действие</option>
-                        <option value="SUGGESTED_MATCH">
-                          Связать: {game.matchedContentTitle}
-                        </option>
-                        <option value="NEW_GAME">Создать отдельную игру</option>
-                      </select>
-                    )}
-                    {game.match !== "ALREADY_IMPORTED" && (
-                      <select
-                        value={
-                          sourceByTitleId[game.titleId] ?? game.suggestedSourceCode
-                        }
-                        onChange={(event) =>
-                          setSourceByTitleId((current) => ({
-                            ...current,
-                            [game.titleId]: event.target.value as XboxImportSelection["sourceCode"],
-                          }))
-                        }
-                        disabled={importing}
-                        aria-label={`Источник ${game.title}`}
-                      >
-                        {game.platformCode === "PC" ? (
-                          <option value="MICROSOFT_STORE">Microsoft Store</option>
-                        ) : (
-                          <option value="XBOX_STORE">Xbox Store</option>
-                        )}
-                        <option value="GAME_PASS">Game Pass</option>
-                      </select>
-                    )}
-                    <span className={`steam-import-match ${game.match.toLowerCase()}`}>
-                      {xboxMatchLabels[game.match]}
-                    </span>
-                    <button
-                      type="button"
-                      className="steam-import-exclude"
-                      aria-label={`Исключить ${game.title} из импорта`}
-                      title="Исключить из импорта"
-                      onClick={() => excludeGame(game.titleId)}
-                      disabled={importing}
-                    >
-                      <X />
-                    </button>
-                  </div>
-                </article>
-              ))}
-              {visibleGames.length === 0 && (
-                <p className="muted steam-import-empty">Ничего не найдено.</p>
-              )}
-            </div>
-            <div className="steam-import-footer">
-              <div>
-                <p>
-                  Импортируется история запуска, а не полный список покупок. Перед первой записью создаётся бэкап. RAWG добавляет данные и горизонтальную обложку, SteamGridDB — вертикальную.
-                </p>
-                {unresolvedReviews.length > 0 && (
-                  <p className="xbox-import-review-warning">
-                    Выберите действие для игр со статусом «Нужно проверить»: {unresolvedReviews.length}.
-                  </p>
-                )}
-                {excludedTitleIds.size > 0 && (
-                  <button
-                    type="button"
-                    className="steam-import-restore"
-                    onClick={() => setExcludedTitleIds(new Set())}
-                    disabled={importing}
-                  >
-                    Вернуть исключённые ({excludedTitleIds.size})
-                  </button>
-                )}
-                {importError && <p className="steam-import-save-error">{importError}</p>}
-              </div>
-              <div className="steam-import-footer-actions">
-                <button
-                  className="secondary-button"
-                  onClick={onClose}
-                  disabled={importing}
-                >
-                  Закрыть
-                </button>
-                <button
-                  className="primary-button"
-                  onClick={() => void runImport()}
-                  disabled={
-                    importing ||
-                    selectedForImport.length === 0 ||
-                    unresolvedReviews.length > 0
-                  }
-                >
-                  {importing
-                    ? creatingBackup
-                      ? "Создаём бэкап…"
-                      : `Импортируем ${importProgress?.completed ?? 0}/${importProgress?.total ?? selectedForImport.length}`
-                    : unresolvedReviews.length > 0
-                      ? `Решить совпадения (${unresolvedReviews.length})`
-                      : `Импортировать (${selectedForImport.length})`}
-                </button>
-              </div>
-            </div>
-          </>
         )}
       </section>
     </div>
