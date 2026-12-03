@@ -72,7 +72,7 @@ html:has(.mobile-menu[open], .sleep-dialog[open], .calendar-dialog[open], .habit
 .async-state p { max-width: 480px; margin: 5px 0 0; font-size: 12px; line-height: 1.5; }
 .async-error { border-color: #e5c9c3; background: #fffaf8; }
 .async-error .async-state-icon { color: #8a4f44; background: #f6e2dd; }
-.async-error button { margin-top: 14px; padding: 9px 15px; border: 0; border-radius: 9px; color: #fff; background: #496985; cursor: pointer; font-size: 11px; font-weight: 800; }
+.async-error button { min-height: 44px; margin-top: 14px; padding: 9px 15px; border: 0; border-radius: 9px; color: #fff; background: #496985; cursor: pointer; font-size: 14px; font-weight: 800; }
 .async-error button:hover { background: #3b5972; }
 .async-empty { min-height: 430px; border-style: dashed; text-align: center; }
 .async-empty > div { display: grid; justify-items: center; }
@@ -187,7 +187,7 @@ html[data-theme="dark"] .platform-logo-badge.pc > svg { color: #76bfff; }
 .habit-form textarea { resize: vertical; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
 .form-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; padding-top: 17px; border-top: 1px solid #e8e7e0; }
-.form-error { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; color: #7d493f; background: #f9e7e3; font-size: 11px; }
+.form-error { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; color: #7d493f; background: #f9e7e3; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .period-switch { display: flex; padding: 3px; border-radius: 9px; background: #ebece9; }
 .period-switch button { padding: 6px 9px; border: 0; border-radius: 7px; color: #747c78; background: transparent; cursor: pointer; font-size: 9px; font-weight: 700; }

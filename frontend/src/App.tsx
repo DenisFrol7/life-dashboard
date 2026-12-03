@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react'
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
+import { lazy, Suspense, useEffect } from 'react'
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import {
   BarChart3, BookOpen, CalendarDays, Clapperboard, Clock3, Film, Footprints,
   Gamepad2, Gauge, Home, Moon, NotebookPen, Settings, Sparkles, Sun,
@@ -72,6 +72,10 @@ const navigationIcons: Record<string, LucideIcon> = {
 
 function App() {
   const { pathname } = useLocation()
+  const navigationType = useNavigationType()
+  useEffect(() => {
+    if (navigationType !== 'POP') window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [pathname, navigationType])
   const { resolvedTheme, setMode } = useTheme()
   const current = navigation.find((item) => item.path === pathname)
     ?? (pathname.startsWith('/games/') ? navigation.find((item) => item.path === '/games') : undefined)
