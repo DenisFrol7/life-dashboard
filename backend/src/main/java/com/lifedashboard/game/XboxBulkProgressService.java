@@ -12,7 +12,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,6 +60,10 @@ public class XboxBulkProgressService {
         Map<Long, XboxGameProgress> progressByCopyId = new HashMap<>();
         for (XboxGameProgress stored : progress.findAllByUserId(userId)) {
             progressByCopyId.put(stored.getLibraryEntry().getId(), stored);
+        }
+        Map<Long, XboxAchievementRepository.ProgressSummary> detailsByProgressId = new HashMap<>();
+        for (var details : achievements.findProgressSummariesByUserId(userId)) {
+            detailsByProgressId.put(details.getProgressId(), details);
         }
         Map<Long, Long> playtimeByTitle = Map.of();
         boolean playtimeSyncFailed = false;
@@ -112,7 +115,8 @@ public class XboxBulkProgressService {
                         "Связанная игра не найдена в истории Xbox-профиля"));
                 continue;
             }
-            if (isUpToDate(stored, xboxTitle)) {
+            if (isUpToDate(stored, xboxTitle,
+                    stored == null ? null : detailsByProgressId.get(stored.getId()))) {
                 upToDate++;
                 results.add(new GameResult(copy.getId(), copy.getXboxTitleId(), title,
                         Status.UP_TO_DATE, stored.getUnlockedAchievements(),
@@ -172,7 +176,8 @@ public class XboxBulkProgressService {
         return completedInHistory || completedInDatabase;
     }
 
-    private boolean isUpToDate(XboxGameProgress stored, OpenXblTitle title) {
+    private boolean isUpToDate(XboxGameProgress stored, OpenXblTitle title,
+            XboxAchievementRepository.ProgressSummary details) {
         if (stored == null || title.lastPlayedAt() == null
                 || stored.getLastUpdatedAt().isBefore(title.lastPlayedAt())) {
             return false;
@@ -186,7 +191,13 @@ public class XboxBulkProgressService {
                 || title.totalGamerscore() > stored.getTotalGamerscore()) {
             return false;
         }
-        return title.sourceVersion() <= 1 || achievements.existsByProgressId(stored.getId());
+        if (title.sourceVersion() <= 1) return true;
+        // Summary counters can be updated independently of the achievement list.
+        // Compare details with Xbox totals, since local totals may include manual DLC.
+        return details != null
+                && details.getTotalAchievements() >= title.totalAchievements()
+                && details.getUnlockedAchievements() >= title.currentAchievements()
+                && details.getEarnedGamerscore() >= title.currentGamerscore();
     }
 
     private String errorMessage(RuntimeException exception) {

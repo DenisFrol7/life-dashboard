@@ -4,12 +4,14 @@ import com.lifedashboard.common.error.InvalidRequestException;
 import com.lifedashboard.content.*;
 import com.lifedashboard.content.dto.ContentItemRequest;
 import com.lifedashboard.game.dto.*;
+import com.lifedashboard.game.openxbl.OpenXblAchievement;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import static org.junit.jupiter.api.Assertions.*;
 import java.time.Instant;
+import java.util.List;
 
 @SpringBootTest
 class XboxProgressServiceIntegrationTests {
@@ -20,6 +22,8 @@ class XboxProgressServiceIntegrationTests {
     @Autowired XboxProgressService progressService;
     @Autowired XboxAchievementGroupService groupService;
     @Autowired XboxLibrarySummaryService summaryService;
+    @Autowired XboxGameProgressRepository progressRepository;
+    @Autowired XboxAchievementRepository achievementRepository;
     @Autowired GamingPlatformRepository platforms;
     @Autowired GameSourceRepository sources;
 
@@ -111,6 +115,34 @@ class XboxProgressServiceIntegrationTests {
             assertNotNull(summary.baseGame());
             assertEquals(XboxAchievementGroupType.BASE_GAME, summary.baseGame().groupType());
             assertEquals(300, summary.baseGame().earnedGamerscore());
+        } finally { cleanup(); }
+    }
+
+    @Test
+    void summarizesDetailedAchievementsSeparatelyFromAggregateCounters() {
+        try {
+            long entryId = createLibraryEntry("XBOX_SERIES");
+            var aggregate = progressService.put(entryId, new XboxProgressRequest(10, 8, 1000, 800));
+            var progress = progressRepository.findByLibraryEntryId(entryId).orElseThrow();
+            XboxAchievement unlocked = new XboxAchievement(progress, "unlocked");
+            unlocked.update(new OpenXblAchievement("unlocked", "Unlocked", null, null,
+                    null, 20, false, true, Instant.parse("2026-09-03T12:00:00Z")));
+            XboxAchievement locked = new XboxAchievement(progress, "locked");
+            locked.update(new OpenXblAchievement("locked", "Locked", null, null,
+                    null, 100, false, false, null));
+            XboxAchievement zeroScore = new XboxAchievement(progress, "zero-score");
+            zeroScore.update(new OpenXblAchievement("zero-score", "Zero score", null, null,
+                    null, 0, false, true, null));
+            achievementRepository.saveAllAndFlush(List.of(unlocked, locked, zeroScore));
+
+            var details = achievementRepository.findProgressSummariesByUserId(1L).stream()
+                    .filter(item -> item.getProgressId().equals(aggregate.id()))
+                    .findFirst().orElseThrow();
+
+            assertEquals(3L, details.getTotalAchievements());
+            assertEquals(2L, details.getUnlockedAchievements());
+            assertEquals(20L, details.getEarnedGamerscore());
+            assertEquals(8, progressService.get(entryId).unlockedAchievements());
         } finally { cleanup(); }
     }
 

@@ -10,6 +10,8 @@ import com.lifedashboard.game.openxbl.OpenXblTitle;
 import com.lifedashboard.game.openxbl.OpenXblTitleHistory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -74,7 +76,8 @@ class XboxBulkProgressServiceTests {
                 List.of(changed, current, missing, unlinked));
         when(progress.findAllByUserId(1L)).thenReturn(
                 List.of(oldProgress, currentProgress));
-        when(achievements.existsByProgressId(12L)).thenReturn(true);
+        when(achievements.findProgressSummariesByUserId(1L))
+                .thenReturn(List.of(details(12L, 10, 8, 800)));
         when(progressSync.sync(1L, history)).thenReturn(new XboxProgressSyncResponse(
                 101L, "Changed", true, false, null, false, synchronizedProgress));
 
@@ -120,8 +123,8 @@ class XboxBulkProgressServiceTests {
         when(omittedProgress.getTotalAchievements()).thenReturn(10);
         when(omittedProgress.getEarnedGamerscore()).thenReturn(500);
         when(omittedProgress.getTotalGamerscore()).thenReturn(1000);
-        when(achievements.existsByProgressId(11L)).thenReturn(true);
-        when(achievements.existsByProgressId(12L)).thenReturn(true);
+        when(achievements.findProgressSummariesByUserId(1L))
+                .thenReturn(List.of(details(11L, 10, 5, 500), details(12L, 10, 5, 500)));
         when(openXbl.titleHistory()).thenReturn(incomplete, complete);
         when(openXbl.playtimeMinutes("xuid", List.of(101L, 202L))).thenReturn(Map.of());
         when(games.findXboxCopies(1L)).thenReturn(List.of(first, omitted));
@@ -181,6 +184,39 @@ class XboxBulkProgressServiceTests {
         assertRefreshesWhenSummaryIncreases(5, 500, 11, 1100);
     }
 
+    @ParameterizedTest
+    @CsvSource({"10, 5, 500", "9, 8, 800", "10, 8, 750", "10, 0, 0"})
+    void refreshesWhenSummaryIsCurrentButAchievementListIsStale(
+            long totalDetails, long unlockedDetails, long earnedDetails) {
+        OpenXblTitle title = new OpenXblTitle(202L, "Current summary", List.of("XboxSeries"),
+                8, 10, 800, 1000, 2, Instant.parse("2026-09-03T12:00:00Z"));
+        OpenXblTitleHistory history = new OpenXblTitleHistory("xuid", List.of(title));
+        UserGame copy = copy(2L, 202L, "Current summary");
+        XboxGameProgress stored = stored(copy, Instant.parse("2026-09-04T12:00:00Z"));
+        when(stored.getId()).thenReturn(12L);
+        when(stored.getUnlockedAchievements()).thenReturn(8);
+        when(stored.getTotalAchievements()).thenReturn(10);
+        when(stored.getEarnedGamerscore()).thenReturn(800);
+        when(stored.getTotalGamerscore()).thenReturn(1000);
+        when(achievements.findProgressSummariesByUserId(1L))
+                .thenReturn(List.of(details(12L, totalDetails, unlockedDetails, earnedDetails)));
+        when(openXbl.titleHistory()).thenReturn(history);
+        when(openXbl.playtimeMinutes("xuid", List.of(202L))).thenReturn(Map.of());
+        when(games.findXboxCopies(1L)).thenReturn(List.of(copy));
+        when(progress.findAllByUserId(1L)).thenReturn(List.of(stored));
+        XboxProgressResponse refreshed = new XboxProgressResponse(
+                12L, 2L, 10, 8, 80.0, 1000, 800, 80.0, null,
+                Instant.parse("2026-09-04T13:00:00Z"), XboxAchievementDetailsStatus.AVAILABLE);
+        when(progressSync.sync(2L, history)).thenReturn(new XboxProgressSyncResponse(
+                202L, title.name(), true, false, null, false, refreshed));
+
+        XboxBulkSyncResponse result = service().syncLinked();
+
+        assertEquals(1, result.updated());
+        assertEquals(0, result.upToDate());
+        verify(progressSync).sync(2L, history);
+    }
+
     @Test
     void doesNotRefreshOnlyBecauseManualDlcMakesLocalTotalsHigher() {
         Instant playedAt = Instant.parse("2026-09-03T12:00:00Z");
@@ -197,7 +233,8 @@ class XboxBulkProgressServiceTests {
         when(openXbl.playtimeMinutes("xuid", List.of(202L))).thenReturn(Map.of());
         when(games.findXboxCopies(1L)).thenReturn(List.of(copy));
         when(progress.findAllByUserId(1L)).thenReturn(List.of(stored));
-        when(achievements.existsByProgressId(12L)).thenReturn(true);
+        when(achievements.findProgressSummariesByUserId(1L))
+                .thenReturn(List.of(details(12L, 10, 5, 500)));
 
         XboxBulkSyncResponse result = service().syncLinked();
 
@@ -226,8 +263,8 @@ class XboxBulkProgressServiceTests {
         when(pcProgress.getTotalAchievements()).thenReturn(10);
         when(pcProgress.getEarnedGamerscore()).thenReturn(500);
         when(pcProgress.getTotalGamerscore()).thenReturn(1000);
-        when(achievements.existsByProgressId(14L)).thenReturn(true);
-        when(achievements.existsByProgressId(15L)).thenReturn(true);
+        when(achievements.findProgressSummariesByUserId(1L))
+                .thenReturn(List.of(details(14L, 10, 5, 500), details(15L, 10, 5, 500)));
         when(openXbl.titleHistory()).thenReturn(history);
         when(openXbl.playtimeMinutes("xuid", List.of(404L))).thenReturn(Map.of(404L, 120L));
         when(games.findXboxCopies(1L)).thenReturn(List.of(xboxCopy, pcCopy));
@@ -277,6 +314,16 @@ class XboxBulkProgressServiceTests {
     private XboxBulkProgressService service() {
         return new XboxBulkProgressService(openXbl, games, sessions, progress, achievements,
                 progressSync, playthroughs, 1L);
+    }
+
+    private XboxAchievementRepository.ProgressSummary details(
+            Long progressId, long total, long unlocked, long gamerscore) {
+        return new XboxAchievementRepository.ProgressSummary() {
+            public Long getProgressId() { return progressId; }
+            public long getTotalAchievements() { return total; }
+            public long getUnlockedAchievements() { return unlocked; }
+            public long getEarnedGamerscore() { return gamerscore; }
+        };
     }
 
     private OpenXblTitle title(long id, String name, Instant playedAt) {
