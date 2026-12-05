@@ -1,0 +1,100 @@
+name: life-dashboard-prod
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  frontend:
+    image: ${FRONTEND_IMAGE:?Load a Life Dashboard release first}
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+    ports:
+      - target: 80
+        published: "${HTTP_PORT:-8088}"
+        host_ip: 127.0.0.1
+    networks: [app]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/api/health]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    image: ${BACKEND_IMAGE:?Load a Life Dashboard release first}
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1.0
+    logging: *logging
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/life_dashboard
+      DB_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password in .env.prod}
+      BOOK_COVERS_DIRECTORY: /var/lib/life-dashboard/book-covers
+      BACKUP_DIRECTORY: /var/lib/life-dashboard/automatic-backups
+      AUTOMATIC_BACKUP_KEEP_COUNT: "10"
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m -XX:ActiveProcessorCount=1
+      KINOPOISK_API_KEY: ${KINOPOISK_API_KEY:-}
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
+      RAWG_API_KEY: ${RAWG_API_KEY:-}
+      STEAMGRIDDB_API_KEY: ${STEAMGRIDDB_API_KEY:-}
+      STEAM_API_KEY: ${STEAM_API_KEY:-}
+      STEAM_ID64: ${STEAM_ID64:-}
+      OPENXBL_API_KEY: ${OPENXBL_API_KEY:-}
+    volumes:
+      - book_covers:/var/lib/life-dashboard/book-covers
+      - automatic_backups:/var/lib/life-dashboard/automatic-backups
+    networks:
+      app:
+        gw_priority: 1
+      database:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/api/health]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+
+  postgres:
+    image: ${POSTGRES_IMAGE:?Load a Life Dashboard release first}
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *logging
+    environment:
+      POSTGRES_DB: life_dashboard
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password in .env.prod}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  app:
+  database:
+    internal: true
+
+volumes:
+  postgres_data:
+  book_covers:
+  automatic_backups:

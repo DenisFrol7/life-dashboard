@@ -29,6 +29,7 @@ server:
 app:
   default-user-id: ${DEFAULT_USER_ID:1}
   backup-directory: ${BACKUP_DIRECTORY:../backups}
+  automatic-backup-keep-count: ${AUTOMATIC_BACKUP_KEEP_COUNT:0}
   book-covers-directory: ${BOOK_COVERS_DIRECTORY:../data/uploads/book-covers}
 
 springdoc:

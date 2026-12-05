@@ -2,6 +2,8 @@ package com.lifedashboard.data;
 
 import org.jspecify.annotations.NonNull;
 import com.lifedashboard.common.error.InvalidRequestException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -10,44 +12,64 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 public class DataTransferService {
 
+    private static final Logger log = LoggerFactory.getLogger(DataTransferService.class);
     private static final int FORMAT_VERSION = 1;
     private static final int MAX_IMPORT_BYTES = 50 * 1024 * 1024;
     private static final DateTimeFormatter BACKUP_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss-SSS").withZone(ZoneId.systemDefault());
+    private static final String BACKUP_PREFIX = "life-dashboard_before-import_";
+    private static final Pattern AUTOMATIC_BACKUP_NAME = Pattern.compile(BACKUP_PREFIX
+            + "\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}-\\d{3}(?:_\\d+)?\\.json");
 
     private final JdbcTemplate jdbc;
     private final Path backupDirectory;
     private final Clock clock;
+    private final int automaticBackupKeepCount;
 
     @Autowired
     public DataTransferService(JdbcTemplate jdbc,
-                               @Value("${app.backup-directory:../backups}") String backupDirectory) {
-        this(jdbc, Path.of(backupDirectory), Clock.systemDefaultZone());
+                               @Value("${app.backup-directory:../backups}") String backupDirectory,
+                               @Value("${app.automatic-backup-keep-count:0}") int automaticBackupKeepCount) {
+        this(jdbc, Path.of(backupDirectory), Clock.systemDefaultZone(), automaticBackupKeepCount);
     }
 
     DataTransferService(JdbcTemplate jdbc, Path backupDirectory, Clock clock) {
+        this(jdbc, backupDirectory, clock, 0);
+    }
+
+    DataTransferService(JdbcTemplate jdbc, Path backupDirectory, Clock clock, int automaticBackupKeepCount) {
+        if (automaticBackupKeepCount < 0) {
+            throw new IllegalArgumentException("app.automatic-backup-keep-count must be at least zero");
+        }
         this.jdbc = jdbc;
         this.backupDirectory = backupDirectory.toAbsolutePath().normalize();
         this.clock = clock;
+        this.automaticBackupKeepCount = automaticBackupKeepCount;
     }
 
     @Transactional(readOnly = true)
@@ -145,14 +167,47 @@ public class DataTransferService {
         }
     }
 
-    private Path writeAutomaticBackup(String content) {
+    private synchronized Path writeAutomaticBackup(String content) {
         try {
             Files.createDirectories(backupDirectory);
-            Path file = backupDirectory.resolve("life-dashboard_before-import_"
-                    + BACKUP_TIMESTAMP.format(Instant.now(clock)) + ".json");
-            return Files.writeString(file, content, StandardCharsets.UTF_8);
+            String name = BACKUP_PREFIX + BACKUP_TIMESTAMP.format(Instant.now(clock));
+            Path file = backupDirectory.resolve(name + ".json");
+            for (int suffix = 1; Files.exists(file, LinkOption.NOFOLLOW_LINKS); suffix++) {
+                file = backupDirectory.resolve(name + "_" + suffix + ".json");
+            }
+            Path temporary = Files.createTempFile(backupDirectory, ".automatic-backup-", ".tmp");
+            try {
+                Files.writeString(temporary, content, StandardCharsets.UTF_8);
+                try {
+                    Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException exception) {
+                    Files.move(temporary, file);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+            pruneAutomaticBackups(file);
+            return file;
         } catch (IOException exception) {
             throw new IllegalStateException("Не удалось создать автоматическую резервную копию перед импортом", exception);
+        }
+    }
+
+    private void pruneAutomaticBackups(Path newest) {
+        if (automaticBackupKeepCount == 0) return;
+        try (var files = Files.list(backupDirectory)) {
+            List<Path> expired = files
+                    .filter(file -> !file.equals(newest) && AUTOMATIC_BACKUP_NAME.matcher(file.getFileName().toString()).matches()
+                            && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+                    .sorted(Comparator.comparingLong((Path file) -> file.toFile().lastModified())
+                            .thenComparing(Path::getFileName).reversed())
+                    .skip(automaticBackupKeepCount - 1L)
+                    .toList();
+            for (Path file : expired) {
+                Files.deleteIfExists(file);
+            }
+        } catch (IOException | UncheckedIOException exception) {
+            log.warn("Could not apply automatic backup retention in {}", backupDirectory, exception);
         }
     }
 

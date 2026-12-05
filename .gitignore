@@ -1,4 +1,7 @@
 .env
+.env.prod
+.production/
+production-releases/
 .idea/
 .vscode/
 backend/target/

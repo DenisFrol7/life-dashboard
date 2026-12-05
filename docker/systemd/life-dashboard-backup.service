@@ -1,0 +1,10 @@
+[Unit]
+Description=Create a full Life Dashboard backup
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/opt/life-dashboard/.env.prod
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/life-dashboard
+ExecStart=/bin/bash /opt/life-dashboard/scripts/production/production.sh backup daily
