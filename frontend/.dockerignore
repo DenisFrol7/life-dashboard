@@ -4,3 +4,15 @@ dist
 *.log
 .git
 .vscode
+**/.tls
+**/*.key
+**/*.pem
+**/*.crt
+**/*.cer
+**/*.der
+**/*.csr
+**/*.p12
+**/*.pfx
+**/*.srl
+**/*.htpasswd
+**/.htpasswd

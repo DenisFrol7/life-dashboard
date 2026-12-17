@@ -41,7 +41,7 @@ def write_backup(directory, destination):
         archive.writestr("manifest.json", json.dumps(manifest))
 
 
-def extract_backup(source, directory):
+def check_backup(source, directory=None):
     with ZipFile(source) as archive:
         entries = archive.infolist()
         names = {entry.filename for entry in entries}
@@ -61,18 +61,35 @@ def extract_backup(source, directory):
         records = [manifest["database"], *covers]
         if names != {"manifest.json", *(record["file"] for record in records)} or len(records) + 1 != len(names):
             raise ValueError("Backup manifest does not match the archive")
-        (directory / "book-covers").mkdir()
+        if directory is not None:
+            (directory / "book-covers").mkdir()
         for record in records:
-            path = directory / record["file"]
-            with archive.open(record["file"]) as data, path.open("xb") as output:
-                shutil.copyfileobj(data, output)
-            if path.stat().st_size == 0 or sha256(path) != record["sha256"].lower():
+            name = record["file"]
+            with archive.open(name) as data:
+                if directory is None:
+                    digest = hashlib.file_digest(data, "sha256").hexdigest()
+                else:
+                    path = directory / name
+                    with path.open("xb") as output:
+                        shutil.copyfileobj(data, output)
+                    digest = sha256(path)
+            if archive.getinfo(name).file_size == 0 or digest != record["sha256"].lower():
                 raise ValueError(f"Invalid size or SHA-256: {record['file']}")
 
 
 if __name__ == "__main__":
     try:
-        action, source, destination = sys.argv[1:]
-        {"write": write_backup, "extract": extract_backup}[action](Path(source), Path(destination))
+        action, source, *destination = sys.argv[1:]
+        if action == "size" and not destination:
+            with ZipFile(source) as archive:
+                dump = archive.getinfo("database.dump").file_size
+                covers = sum(info.file_size for info in archive.infolist() if info.filename.startswith("book-covers/"))
+                print(dump, covers)
+        elif action == "verify" and not destination:
+            check_backup(Path(source))
+            print(f"Verified backup: {source}")
+        else:
+            output, = destination
+            {"write": write_backup, "extract": check_backup}[action](Path(source), Path(output))
     except (BadZipFile, OSError, TypeError, ValueError, KeyError) as error:
         sys.exit(f"Backup archive error: {error}")

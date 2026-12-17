@@ -1,0 +1,45 @@
+# Use through scripts/production/production.sh with the installed Life Dashboard firewall.
+services:
+  frontend:
+    restart: "no"
+    entrypoint: [/bin/sh, /opt/life-dashboard/vpn-entrypoint.sh]
+    labels:
+      com.life-dashboard.vpn-frontend: "true"
+    ports: !override
+      - target: 443
+        published: "443"
+        host_ip: 172.29.172.1
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ${VPN_TLS_DIRECTORY:?Set VPN_TLS_DIRECTORY in .env.vpn}
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VPN_AUTH_DIRECTORY:?Set VPN_AUTH_DIRECTORY in .env.vpn}
+        target: /etc/nginx/auth
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LD_VPN_GATE_DIR:?Use the guarded production launcher}
+        target: /run/life-dashboard-vpn
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  app:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: br-life-app
+      com.docker.network.bridge.gateway_mode_ipv4: nat
+  database:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: br-life-db
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Life Dashboard HTTPS when its VPN prerequisites are ready
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

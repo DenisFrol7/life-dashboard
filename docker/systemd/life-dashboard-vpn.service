@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore and verify the VPN firewall before reconciling Life Dashboard HTTPS
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/life-dashboard
+ExecStart=/bin/bash /opt/life-dashboard/scripts/production/production.sh vpn-reconcile
+TimeoutStartSec=90

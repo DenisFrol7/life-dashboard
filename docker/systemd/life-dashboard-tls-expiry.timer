@@ -1,0 +1,9 @@
+[Unit]
+Description=Warn when the Life Dashboard TLS certificate has less than 30 days left
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

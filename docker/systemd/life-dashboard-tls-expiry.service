@@ -1,0 +1,7 @@
+[Unit]
+Description=Check the expiration of the Life Dashboard TLS certificate
+ConditionPathExists=/etc/life-dashboard/tls/current/server.crt
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/life-dashboard/scripts/production/tls.sh check-expiry /etc/life-dashboard/tls/current/server.crt

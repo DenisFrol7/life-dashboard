@@ -1,3 +1,4 @@
 scripts/postgres/*.sh text eol=lf
 scripts/production/*.sh text eol=lf
+docker/nginx/*.sh text eol=lf
 backend/mvnw text eol=lf

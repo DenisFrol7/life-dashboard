@@ -1,0 +1,8 @@
+# Loaded only when the production launcher has selected restored data volumes.
+volumes:
+  postgres_data:
+    external: true
+    name: ${LD_POSTGRES_VOLUME:?Missing selected PostgreSQL volume}
+  book_covers:
+    external: true
+    name: ${LD_COVERS_VOLUME:?Missing selected book covers volume}

@@ -5,3 +5,15 @@
 !pom.xml
 !src/
 !src/**
+**/.tls
+**/*.key
+**/*.pem
+**/*.crt
+**/*.cer
+**/*.der
+**/*.csr
+**/*.p12
+**/*.pfx
+**/*.srl
+**/*.htpasswd
+**/.htpasswd
