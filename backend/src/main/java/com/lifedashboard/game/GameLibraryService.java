@@ -59,6 +59,9 @@ public class GameLibraryService {
                 .map((@NonNull UserGame game) -> response(game)).toList();
     }
     public GameLibraryResponse get(Long id) { return response(findGame(id)); }
+    public List<GameLibraryResponse> forGame(Long contentId) {
+        return games.findLibraryForContent(userId, contentId).stream().map(this::response).toList();
+    }
     @Transactional
     public GameLibraryResponse update(Long id, GameLibraryRequest request) {
         UserGame game = findGame(id);

@@ -1,40 +1,45 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ChevronDown, Download, Gamepad2, Heart, ListChecks, Plus, RefreshCw, Search } from "lucide-react";
 import {
-  getGameCatalog,
+  getGame,
+  getGameCatalogPage,
+  getGameCatalogOverview,
+  getGameCopies,
   getGameLibrary,
-  getGameSessions,
+  getGameLibraryCopy,
+  getGameQuality,
   getPlatforms,
   getSources,
-  getSteamLibrarySummary,
-  getXboxLibrarySummary,
+  getXboxAchievementGroups,
   syncRecentSteamProgress,
   syncLinkedXboxProgress,
+  type CatalogGameCopy,
   type Game,
+  type GameCatalogOverview,
+  type GameQualityRow,
   type GameLibrary,
   type GameSession,
   type Reference,
-  type SteamLibrarySummary,
   type SteamRecentSyncResult,
   type XboxBulkSyncResult,
-  type XboxProgress,
   type XboxProgressInput,
 } from "../api/games";
 import type { LibraryStatus } from "../api/movies";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { useToast } from "../components/ToastContext";
 import { useLatestRequest } from "../hooks/useLatestRequest";
+import { useCatalogPage } from "../hooks/useCatalogPage";
+import { CatalogLoadMore } from "../components/CatalogLoadMore";
 import { getApiErrorMessage } from "../api/client";
 import { XboxImportDialog } from "../components/XboxImportDialog";
 import { SteamImportDialog } from "../components/SteamImportDialog";
-import { GameQualityDialog, type GameQualityIssueKind, type GameQualityRow } from "../components/GameQualityDialog";
+import { GameQualityDialog } from "../components/GameQualityDialog";
 import { GameForm } from "../components/GameForm";
 import { GameSessionForm } from "../components/GameSessionForm";
 import "./GamesPage.css";
@@ -118,7 +123,8 @@ function newestBy<T>(items: T[], timestamp: (item: T) => string) {
 
 export function GamesPage() {
   const navigate = useNavigate();
-  const requests = useLatestRequest();
+  const overviewRequests = useLatestRequest();
+  const dialogRequests = useLatestRequest();
   const pageRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const sessionAddRef = useRef<HTMLButtonElement>(null);
@@ -126,29 +132,24 @@ export function GamesPage() {
   const dialogWasOpenRef = useRef(false);
   const [statisticsExpanded, setStatisticsExpanded] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState(false);
-  const [initialized, setInitialized] = useState(false);
+  const [overview, setOverview] = useState<GameCatalogOverview>();
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [savedFilters] = useState(readGameFilters);
   const legacyGamePassFilterRef = useRef(savedFilters.status === "GAME_PASS");
-  const [games, setGames] = useState<Game[]>([]);
-  const [library, setLibrary] = useState<Record<number, GameLibrary>>({});
-  const [libraryEntries, setLibraryEntries] = useState<GameLibrary[]>([]);
   const [platforms, setPlatforms] = useState<Reference[]>([]);
   const [sources, setSources] = useState<Reference[]>([]);
-  const [xbox, setXbox] = useState<Record<number, XboxProgress | null>>({});
-  const [steam, setSteam] = useState<Record<number, SteamLibrarySummary>>({});
-  const [xboxBase, setXboxBase] = useState<
-    Record<number, XboxProgressInput | null>
-  >({});
-  const [sessions, setSessions] = useState<GameSession[]>([]);
-  const [editing, setEditing] = useState<Game | "new" | null>(null);
-  const [editingSession, setEditingSession] = useState<
-    GameSession | "new" | null
-  >(null);
+  const [editing, setEditing] = useState<{
+    game: Game; library?: GameLibrary; progress?: XboxProgressInput;
+  } | "new" | null>(null);
+  const [editingSession, setEditingSession] = useState<{
+    session?: GameSession; library: GameLibrary[];
+  } | null>(null);
+  const [openingDialog, setOpeningDialog] = useState(false);
   const [steamImportOpen, setSteamImportOpen] = useState(false);
   const [xboxImportOpen, setXboxImportOpen] = useState(false);
-  const [qualityCheckOpen, setQualityCheckOpen] = useState(false);
+  const [qualityRows, setQualityRows] = useState<GameQualityRow[] | null>(null);
   const [syncingSteamRecent, setSyncingSteamRecent] = useState(false);
   const [steamRecentResult, setSteamRecentResult] =
     useState<SteamRecentSyncResult | null>(null);
@@ -164,63 +165,32 @@ export function GamesPage() {
   );
   const [platform, setPlatform] = useState(savedFilters.platform);
   const [source, setSource] = useState(savedFilters.source);
-  const [visibleCount, setVisibleCount] = useState(readVisibleGameCount);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => requests.run(() => Promise.all([getGameCatalog(), getGameLibrary(), getPlatforms(), getSources(), getGameSessions(), getXboxLibrarySummary(), getSteamLibrarySummary()]), {
-    onStart: () => { setLoading(true); setError(null); },
-    onSuccess: ([catalog, entries, platformList, sourceList, sessionList, xboxSummary, steamSummary]) => {
-      setGames(catalog);
-      setLibraryEntries(entries);
-      setLibrary(
-        Object.fromEntries(entries.map((entry) => [entry.contentId, entry])),
-      );
-      setPlatforms(platformList);
-      setSources(sourceList);
-      if (legacyGamePassFilterRef.current) {
-        const gamePassSource = sourceList.find(item => item.code === "GAME_PASS");
-        setSource(gamePassSource ? String(gamePassSource.id) : "");
-        legacyGamePassFilterRef.current = false;
-      }
-      setSessions(sessionList);
-      setXbox(
-        Object.fromEntries(
-          xboxSummary.map((summary) => [
-            summary.libraryEntryId,
-            summary.progress,
-          ]),
-        ),
-      );
-      setSteam(
-        Object.fromEntries(
-          steamSummary.map((summary) => [summary.libraryEntryId, summary]),
-        ),
-      );
-      setXboxBase(
-        Object.fromEntries(
-          xboxSummary.map((summary) => {
-            const base = summary.baseGame;
-            return [
-              summary.libraryEntryId,
-              base
-                ? {
-                    totalAchievements: base.totalAchievements,
-                    unlockedAchievements: base.unlockedAchievements,
-                    totalGamerscore: base.totalGamerscore,
-                    earnedGamerscore: base.earnedGamerscore,
-                  }
-                : null,
-            ];
-          }),
-        ),
-      );
-      setInitialized(true);
+  const [initialCount] = useState(readVisibleGameCount);
+  const fetchPage = useCallback((offset: number, limit: number) =>
+    getGameCatalogPage(offset, limit, query, status, platform, source), [query, status, platform, source]);
+  const catalogPage = useCatalogPage(fetchPage, "Не удалось загрузить игры", initialCount);
+  const { items: visibleGames, total, loadingMore, moreError, reset, load: loadPage } = catalogPage;
+  const loading = catalogPage.loading || (!overview && !overviewError);
+  const error = catalogPage.error ?? overviewError;
+  const loadOverview = useCallback(() => overviewRequests.run(
+    () => Promise.all([getGameCatalogOverview(), getPlatforms(), getSources()]), {
+      onStart: () => setOverviewError(null),
+      onSuccess: ([data, platformList, sourceList]) => {
+        setOverview(data);
+        setPlatforms(platformList);
+        setSources(sourceList);
+        if (legacyGamePassFilterRef.current) {
+          const gamePassSource = sourceList.find(item => item.code === "GAME_PASS");
+          legacyGamePassFilterRef.current = false;
+          setSource(gamePassSource ? String(gamePassSource.id) : "");
+        }
+      },
+      onError: reason => setOverviewError(getApiErrorMessage(reason, "Не удалось загрузить статистику игр")),
     },
-    onError: reason => setError(getApiErrorMessage(reason, "Не удалось загрузить игры")),
-    onFinish: () => setLoading(false),
-  }), [requests]);
-  useEffect(() => { void load(); return () => requests.invalidate(); }, [load, requests]);
-  const dialogOpen = Boolean(editing || editingSession || steamImportOpen || xboxImportOpen || qualityCheckOpen);
+  ), [overviewRequests]);
+  useEffect(() => { void loadOverview(); }, [loadOverview]);
+  const load = () => Promise.all([loadOverview(), loadPage()]);
+  const dialogOpen = Boolean(editing || editingSession || steamImportOpen || xboxImportOpen || qualityRows);
   useEffect(() => {
     if (dialogOpen) { dialogWasOpenRef.current = true; return; }
     if (!dialogWasOpenRef.current || loading) return;
@@ -243,144 +213,59 @@ export function GamesPage() {
     }
   }, [platform, query, source, status]);
   useEffect(() => {
+    if (catalogPage.loading || catalogPage.error) return;
     try {
-      sessionStorage.setItem(
-        GAME_VISIBLE_COUNT_STORAGE_KEY,
-        String(visibleCount),
-      );
+      sessionStorage.setItem(GAME_VISIBLE_COUNT_STORAGE_KEY, String(Math.max(GAME_PAGE_SIZE, visibleGames.length)));
     } catch {
       // Количество показанных игр сбросится после возврата, если хранилище недоступно.
     }
-  }, [visibleCount]);
+  }, [catalogPage.loading, catalogPage.error, visibleGames.length]);
+
+  const openGame = useCallback((id: number, withLibrary: boolean) => dialogRequests.run(async () => {
+    const [game, copies] = await Promise.all([getGame(id), withLibrary ? getGameCopies(id) : []]);
+    if (game.itemType !== "GAME") throw new Error("Игра не найдена");
+    const library = copies.at(-1);
+    const progress = library && supportsXboxProgress(library)
+      ? (await getXboxAchievementGroups(library.id)).find(group => group.groupType === "BASE_GAME")
+      : undefined;
+    return { game, library, progress };
+  }, {
+    onStart: () => setOpeningDialog(true),
+    onSuccess: setEditing,
+    onError: reason => showToast(getApiErrorMessage(reason, "Не удалось открыть игру"), "error"),
+    onFinish: () => setOpeningDialog(false),
+  }), [dialogRequests, showToast]);
+
   useEffect(() => {
-    const editId = Number(searchParams.get("edit"));
-    const game = games.find((item) => item.id === editId);
-    if (game) {
-      setEditing(game);
-      setSearchParams({}, { replace: true });
-    }
-  }, [games, searchParams, setSearchParams]);
-  const visible = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase("ru-RU");
-    return games.filter((game) => {
-      const entry = library[game.id];
-      const copies = libraryEntries.filter(
-        (item) => item.contentId === game.id,
-      );
-      const matchesStatus = !status || entry?.status === status;
-      const matchesLocation =
-        (!platform && !source) ||
-        copies.some(
-          (item) =>
-            (!platform || String(item.platform.id) === platform) &&
-            (!source || String(item.source.id) === source),
-        );
-      return (
-        (!normalized ||
-          game.title.toLocaleLowerCase("ru-RU").includes(normalized)) &&
-        matchesStatus &&
-        matchesLocation
-      );
-    });
-  }, [games, library, libraryEntries, platform, query, source, status]);
-  const visibleGames = visible.slice(0, visibleCount);
-  const qualityRows = useMemo<GameQualityRow[]>(() => {
-    const libraryContentIds = new Set(
-      libraryEntries.map((entry) => entry.contentId),
-    );
-    return games
-      .filter((game) => libraryContentIds.has(game.id))
-      .map((game) => {
-        const copies = libraryEntries.filter(
-          (entry) => entry.contentId === game.id,
-        );
-        const issues: GameQualityIssueKind[] = [];
-        if (game.rawgId == null && !game.rawgSlug) issues.push("RAWG");
-        if (!game.coverUrl) issues.push("COVER");
-        if (
-          copies.some(
-            (entry) => entry.source.code === "STEAM" && entry.steamAppId == null,
-          )
-        )
-          issues.push("STEAM_LINK");
-        if (
-          copies.some((entry) => supportsXboxProgress(entry) && entry.xboxTitleId == null)
-        )
-          issues.push("XBOX_LINK");
-        if (
-          copies.some(
-            (entry) =>
-              entry.source.code === "STEAM" &&
-              entry.steamAppId != null &&
-              steam[entry.id] == null,
-          )
-        )
-          issues.push("STEAM_PROGRESS");
-        if (
-          copies.some(
-            (entry) =>
-              supportsXboxProgress(entry) &&
-              entry.xboxTitleId != null &&
-              xbox[entry.id] == null,
-          )
-        )
-          issues.push("XBOX_PROGRESS");
-        if (
-          copies.some((entry) => {
-            if (!supportsXboxProgress(entry) || entry.xboxTitleId == null)
-              return false;
-            const status = xbox[entry.id]?.achievementDetailsStatus;
-            return (
-              status === "NOT_SYNCHRONIZED" ||
-              status === "DETAILS_UNAVAILABLE" ||
-              status === "POSSIBLE_PC_VERSION" ||
-              status === "TITLE_PLATFORM_MISMATCH"
-            );
-          })
-        )
-          issues.push("XBOX_DETAILS");
-        return { game, issues };
-      })
-      .filter((row) => row.issues.length > 0)
-      .sort(
-        (left, right) =>
-          right.issues.length - left.issues.length ||
-          left.game.title.localeCompare(right.game.title, "ru"),
-      );
-  }, [games, libraryEntries, steam, xbox]);
-  const sessionPlaytime = sessions.reduce(
-    (sum, item) => sum + item.durationMinutes,
-    0,
-  );
-  const countGamesBy = (predicate: (entry: GameLibrary) => boolean) =>
-    new Set(libraryEntries.filter(predicate).map((item) => item.contentId))
-      .size;
-  const xboxGames = countGamesBy((item) => isXbox(item.platform.code));
-  const xboxProgressGames = countGamesBy(supportsXboxProgress);
-  const pcGames = countGamesBy((item) => item.platform.code === "PC");
-  const gamePassGames = countGamesBy(
-    (item) => item.source.code === "GAME_PASS",
-  );
-  const steamGames = countGamesBy((item) => item.source.code === "STEAM");
-  const eaGames = countGamesBy((item) => item.source.code === "EA_APP");
-  const epicGames = countGamesBy(
-    (item) => item.source.code === "EPIC_GAMES_STORE",
-  );
-  const ubisoftGames = countGamesBy(
-    (item) => item.source.code === "UBISOFT_CONNECT",
-  );
-  const xboxAchievements = Object.values(xbox).reduce(
-    (sum, item) => sum + (item?.unlockedAchievements ?? 0),
-    0,
-  );
-  const steamAchievements = Object.values(steam).reduce(
-    (sum, item) => sum + item.unlockedAchievements,
-    0,
-  );
-  const totalGamerscore = Object.values(xbox).reduce(
-    (sum, item) => sum + (item?.earnedGamerscore ?? 0),
-    0,
-  );
+    const edit = searchParams.get("edit");
+    const id = Number(edit);
+    if (!edit || !Number.isSafeInteger(id) || id < 1 || loading || error) return;
+    setSearchParams({}, { replace: true });
+    void openGame(id, true);
+  }, [error, loading, openGame, searchParams, setSearchParams]);
+
+  const openSession = (session?: GameSession) => dialogRequests.run(async () => ({
+    session,
+    library: session ? [await getGameLibraryCopy(session.libraryEntryId)] : await getGameLibrary(),
+  }), {
+    onStart: () => setOpeningDialog(true),
+    onSuccess: setEditingSession,
+    onError: reason => showToast(getApiErrorMessage(reason, "Не удалось открыть игровую сессию"), "error"),
+    onFinish: () => setOpeningDialog(false),
+  });
+  const openQuality = () => dialogRequests.run(getGameQuality, {
+    onStart: () => setOpeningDialog(true),
+    onSuccess: rows => setQualityRows(rows.sort((left, right) => right.issues.length - left.issues.length ||
+      left.game.title.localeCompare(right.game.title, "ru"))),
+    onError: reason => showToast(getApiErrorMessage(reason, "Не удалось проверить библиотеку"), "error"),
+    onFinish: () => setOpeningDialog(false),
+  });
+
+  const sessions = overview?.sessions.recent ?? [];
+  const sessionPlaytime = overview?.sessions.totalMinutes ?? 0;
+  const statistics = overview?.catalog;
+  const copiesStats = overview?.copies;
+  const qualityCount = overview?.qualityCount ?? 0;
   const updateRecentSteamProgress = async () => {
     setSyncingSteamRecent(true);
     try {
@@ -448,16 +333,16 @@ export function GamesPage() {
       <section className="games-catalog-toolbar" aria-label="Управление каталогом игр">
         <div className="games-catalog-tabs" role="group" aria-label="Статус игры">{([
           ["", "Все"], ["IN_PROGRESS", "Играю"], ["COMPLETED", "Пройдено"], ["NOT_STARTED", "Не начато"], ["PLANNED", "В планах"], ["PAUSED", "На паузе"], ["DROPPED", "Брошено"],
-        ] as const).map(([value, label]) => <button type="button" key={value || "all"} aria-pressed={status === value} onClick={() => { setStatus(value); setVisibleCount(GAME_PAGE_SIZE); }}>{label}</button>)}</div>
-        <div className="games-catalog-search"><Search aria-hidden="true" /><input type="search" aria-label="Найти игру" value={query} onChange={event => { setQuery(event.target.value); setVisibleCount(GAME_PAGE_SIZE); }} placeholder="Найти игру" /></div>
-        <button ref={addRef} type="button" className="primary-button icon-button games-catalog-add" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent} onClick={() => setEditing("new")}><Plus aria-hidden="true" />Добавить игру</button>
+        ] as const).map(([value, label]) => <button type="button" key={value || "all"} aria-pressed={status === value} onClick={() => { if (value !== status) { reset(); setStatus(value); } }}>{label}</button>)}</div>
+        <div className="games-catalog-search"><Search aria-hidden="true" /><input type="search" aria-label="Найти игру" value={query} onChange={event => { reset(); setQuery(event.target.value); }} placeholder="Найти игру" /></div>
+        <button ref={addRef} type="button" className="primary-button icon-button games-catalog-add" disabled={loading || Boolean(error) || openingDialog || syncingXbox || syncingSteamRecent} onClick={() => setEditing("new")}><Plus aria-hidden="true" />Добавить игру</button>
         <div className="games-catalog-options">
-          <div className="games-catalog-filters"><label>Платформа<select value={platform} onChange={event => { setPlatform(event.target.value); setVisibleCount(GAME_PAGE_SIZE); }}><option value="">Все платформы</option>{platforms.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Источник<select value={source} onChange={event => { setSource(event.target.value); setVisibleCount(GAME_PAGE_SIZE); }}><option value="">Все источники</option>{sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+          <div className="games-catalog-filters"><label>Платформа<select value={platform} onChange={event => { reset(); setPlatform(event.target.value); }}><option value="">Все платформы</option>{platforms.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Источник<select value={source} onChange={event => { reset(); setSource(event.target.value); }}><option value="">Все источники</option>{sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
           <div className="games-catalog-tools"><button type="button" className="games-catalog-tools-toggle" aria-expanded={toolsExpanded} aria-controls="games-catalog-tools" onClick={() => setToolsExpanded(value => !value)}>Импорт и синхронизация<ChevronDown aria-hidden="true" /></button><div id="games-catalog-tools" className="games-catalog-tools-actions" data-expanded={toolsExpanded}>
-            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent || xboxProgressGames === 0} onClick={() => void updateXboxProgress()} title="Обновить достижения и время связанных Xbox-игр"><RefreshCw aria-hidden="true" className={syncingXbox ? "spinning" : undefined} />{syncingXbox ? "Обновляем Xbox…" : "Обновить Xbox"}</button>
-            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent} onClick={() => setXboxImportOpen(true)}><Download aria-hidden="true" />Импорт Xbox</button>
-            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingSteamRecent || syncingXbox || steamGames === 0} onClick={() => void updateRecentSteamProgress()} title="Обновить недавние игры и загрузить достижения для 10 новых"><RefreshCw aria-hidden="true" className={syncingSteamRecent ? "spinning" : undefined} />{syncingSteamRecent ? "Обновляем Steam…" : "Обновить Steam"}</button>
-            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent} onClick={() => setSteamImportOpen(true)}><Download aria-hidden="true" />Импорт Steam</button>
+            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || openingDialog || syncingXbox || syncingSteamRecent || !copiesStats?.xboxProgressGames} onClick={() => void updateXboxProgress()} title="Обновить достижения и время связанных Xbox-игр"><RefreshCw aria-hidden="true" className={syncingXbox ? "spinning" : undefined} />{syncingXbox ? "Обновляем Xbox…" : "Обновить Xbox"}</button>
+            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || openingDialog || syncingXbox || syncingSteamRecent} onClick={() => setXboxImportOpen(true)}><Download aria-hidden="true" />Импорт Xbox</button>
+            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || openingDialog || syncingSteamRecent || syncingXbox || !copiesStats?.steamGames} onClick={() => void updateRecentSteamProgress()} title="Обновить недавние игры и загрузить достижения для 10 новых"><RefreshCw aria-hidden="true" className={syncingSteamRecent ? "spinning" : undefined} />{syncingSteamRecent ? "Обновляем Steam…" : "Обновить Steam"}</button>
+            <button type="button" className="secondary-button icon-button" disabled={loading || Boolean(error) || openingDialog || syncingXbox || syncingSteamRecent} onClick={() => setSteamImportOpen(true)}><Download aria-hidden="true" />Импорт Steam</button>
           </div></div>
         </div>
       </section>
@@ -535,50 +420,27 @@ export function GamesPage() {
                 ))}
             </div>
           )}
-          <div className="games-catalog-heading"><h2>Каталог</h2><output aria-live="polite" aria-atomic="true">{loading ? 'Загружаем игры…' : error ? 'Игры не загружены' : `Показано: ${visibleGames.length} из ${visible.length}`}</output></div>
-          {loading ? <LoadingState message="Загружаем игры…" /> : error ? <ErrorState title="Не удалось загрузить игры" message={error} onRetry={() => void load()} /> : visible.length === 0 ? (
-            <div className="games-catalog-empty"><Gamepad2 aria-hidden="true" /><h2>{query.trim() || status || platform || source ? "Игры не найдены" : "Каталог пока пуст"}</h2><p>{query.trim() || status || platform || source ? "Попробуйте изменить поиск или фильтры." : "Добавьте первую игру в каталог."}</p>{(query.trim() || status || platform || source) && <button type="button" className="secondary-button" onClick={() => { setQuery(""); setStatus(""); setPlatform(""); setSource(""); setVisibleCount(GAME_PAGE_SIZE); }}>Сбросить фильтры</button>}</div>
+          <div className="games-catalog-heading"><h2>Каталог</h2><output aria-live="polite" aria-atomic="true">{loading ? 'Загружаем игры…' : error ? 'Игры не загружены' : `Показано: ${visibleGames.length} из ${total}`}</output></div>
+          {loading ? <LoadingState message="Загружаем игры…" /> : error ? <ErrorState title="Не удалось загрузить игры" message={error} onRetry={() => void load()} /> : visibleGames.length === 0 ? (
+            <div className="games-catalog-empty"><Gamepad2 aria-hidden="true" /><h2>{query.trim() || status || platform || source ? "Игры не найдены" : "Каталог пока пуст"}</h2><p>{query.trim() || status || platform || source ? "Попробуйте изменить поиск или фильтры." : "Добавьте первую игру в каталог."}</p>{(query.trim() || status || platform || source) && <button type="button" className="secondary-button" onClick={() => { setQuery(""); setStatus(""); setPlatform(""); setSource(""); reset(); }}>Сбросить фильтры</button>}</div>
           ) : (
             <>
               <section className="games-catalog-grid">
-              {visibleGames.map((game) => {
-                const entry = library[game.id];
-                const copies = libraryEntries.filter(
-                  (item) => item.contentId === game.id,
-                );
+              {visibleGames.map(({ game, copies }) => {
                 const platformNames = [
                   ...new Set(copies.map((item) => item.platform.name)),
                 ];
                 const libraryLabels = [
                   ...new Set(copies.map((item) => item.source.name)),
                 ];
-                const matchesActiveFilter = (copy: GameLibrary) =>
+                const matchesActiveFilter = (copy: CatalogGameCopy) =>
                   Boolean(platform || source) &&
                   (!platform || String(copy.platform.id) === platform) &&
                   (!source || String(copy.source.id) === source);
-                const xboxCandidates = copies
-                  .map((copy) => ({ copy, progress: xbox[copy.id] }))
-                  .filter(
-                    (
-                      item,
-                    ): item is { copy: GameLibrary; progress: XboxProgress } =>
-                      Boolean(
-                        item.progress && item.progress.totalAchievements > 0,
-                      ),
-                  );
-                const steamCandidates = copies
-                  .map((copy) => ({ copy, progress: steam[copy.id] }))
-                  .filter(
-                    (
-                      item,
-                    ): item is {
-                      copy: GameLibrary;
-                      progress: SteamLibrarySummary;
-                    } =>
-                      Boolean(
-                        item.progress && item.progress.totalAchievements > 0,
-                      ),
-                  );
+                const xboxCandidates = copies.flatMap(copy =>
+                  copy.xbox && copy.xbox.totalAchievements > 0 ? [{ copy, progress: copy.xbox }] : []);
+                const steamCandidates = copies.flatMap(copy =>
+                  copy.steam && copy.steam.totalAchievements > 0 ? [{ copy, progress: copy.steam }] : []);
                 const xboxCandidate =
                   xboxCandidates.find(({ copy }) =>
                     matchesActiveFilter(copy),
@@ -627,7 +489,7 @@ export function GamesPage() {
                   xboxCandidate && steamCandidate,
                 );
                 return <article className="games-catalog-card" key={game.id} data-game-id={game.id}>
-                  <Link className="games-catalog-cover" to={`/games/${game.id}`} aria-label={`Открыть игру «${game.title}»`}><span className="games-catalog-cover-letter" aria-hidden="true">{game.title.slice(0, 1)}</span>{(game.coverUrl || game.backgroundUrl) && <img src={game.coverUrl || game.backgroundUrl!} alt="" loading="lazy" decoding="async" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; }} />}{entry?.favorite && <span className="games-catalog-favorite" role="img" aria-label="В избранном"><Heart aria-hidden="true" /></span>}</Link>
+                  <Link className="games-catalog-cover" to={`/games/${game.id}`} aria-label={`Открыть игру «${game.title}»`}><span className="games-catalog-cover-letter" aria-hidden="true">{game.title.slice(0, 1)}</span>{(game.coverUrl || game.backgroundUrl) && <img src={game.coverUrl || game.backgroundUrl!} alt="" loading="lazy" decoding="async" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; }} />}{game.favorite && <span className="games-catalog-favorite" role="img" aria-label="В избранном"><Heart aria-hidden="true" /></span>}</Link>
                   <div className="games-catalog-copy">
                     <h3><Link to={`/games/${game.id}`} title={game.title}>{game.title}</Link></h3>
                     <div className="games-catalog-platforms">{platformNames.length ? platformNames.map(name => <span key={name}>{name}</span>) : <span>Не в библиотеке</span>}</div>
@@ -640,32 +502,32 @@ export function GamesPage() {
                       {selectedProvider === "XBOX" && xboxCandidate && <span className="games-catalog-gamerscore">{xboxCandidate.progress.earnedGamerscore} из {xboxCandidate.progress.totalGamerscore} G</span>}
                     </div>}
                   </div>
-                  <div className="games-catalog-personal">{entry ? <><span className={`games-catalog-status ${entry.status.toLowerCase()}`}>{statusLabels[entry.status]}</span><strong className="games-catalog-rating" data-rated={entry.rating != null}>{entry.rating != null ? `${entry.rating}/10` : "Без оценки"}</strong></> : <button type="button" className="games-catalog-add-library" disabled={loading || syncingXbox || syncingSteamRecent} aria-label={`Добавить в библиотеку «${game.title}»`} onClick={() => setEditing(game)}><Plus aria-hidden="true" />В библиотеку</button>}</div>
+                  <div className="games-catalog-personal">{game.status ? <><span className={`games-catalog-status ${game.status.toLowerCase()}`}>{statusLabels[game.status]}</span><strong className="games-catalog-rating" data-rated={game.rating != null}>{game.rating != null ? `${game.rating}/10` : "Без оценки"}</strong></> : <button type="button" className="games-catalog-add-library" disabled={loading || openingDialog || syncingXbox || syncingSteamRecent} aria-label={`Добавить в библиотеку «${game.title}»`} onClick={() => void openGame(game.id, false)}><Plus aria-hidden="true" />В библиотеку</button>}</div>
                 </article>;
               })}
               </section>
-              {visibleCount < visible.length && (
-                <button
-                  type="button" className="secondary-button games-catalog-load-more"
-                  onClick={() =>
-                    setVisibleCount((current) => current + GAME_PAGE_SIZE)
-                  }
-                >
-                  Показать ещё {Math.min(GAME_PAGE_SIZE, visible.length - visibleCount)}
-                </button>
-              )}
+              <CatalogLoadMore remaining={total - visibleGames.length} loading={loadingMore} error={moreError}
+                onClick={() => void loadPage(true)} className="games-catalog-load-more" />
             </>
           )}
         </div>
-        <aside className="games-catalog-statistics"><p className="eyebrow">Общая статистика</p><h2>Игры <span>{initialized ? games.length : "—"}</span></h2>
+        <aside className="games-catalog-statistics"><p className="eyebrow">Общая статистика</p><h2>Игры <span>{statistics?.total ?? "—"}</span></h2>
           <button type="button" className="games-catalog-statistics-toggle" aria-expanded={statisticsExpanded} aria-controls="games-catalog-statistics" onClick={() => setStatisticsExpanded(value => !value)}>Общая статистика<ChevronDown aria-hidden="true" /></button>
           <div id="games-catalog-statistics" className="games-catalog-statistics-details" data-expanded={statisticsExpanded}><dl>{([
-            ["Количество игр", games.length], ["В библиотеке", Object.keys(library).length], ["Не начато", Object.values(library).filter(item => item.status === "NOT_STARTED").length], ["В планах", Object.values(library).filter(item => item.status === "PLANNED").length], ["Пройдено", Object.values(library).filter(item => item.status === "COMPLETED").length], ["Играю", Object.values(library).filter(item => item.status === "IN_PROGRESS").length], ["На паузе", Object.values(library).filter(item => item.status === "PAUSED").length], ["Брошено", Object.values(library).filter(item => item.status === "DROPPED").length], ["Xbox", xboxGames], ["PC", pcGames], ["Game Pass", gamePassGames], ["Steam", steamGames], ["EA", eaGames], ["Epic Games", epicGames], ["Ubisoft Connect", ubisoftGames], ["Игровое время", `${Math.floor(sessionPlaytime / 60)} ч ${sessionPlaytime % 60} мин`], ["Достижения Steam", steamAchievements], ["Достижения Xbox", xboxAchievements], ["Gamerscore", `${totalGamerscore} G`],
-          ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{initialized ? value : "—"}</dd></div>)}</dl></div>
-          <button type="button" className="secondary-button icon-button games-catalog-quality" disabled={loading || Boolean(error)} onClick={() => setQualityCheckOpen(true)}><ListChecks aria-hidden="true" />Проверить библиотеку{qualityRows.length > 0 && <b>{qualityRows.length}</b>}</button>
+            ["Количество игр", statistics?.total], ["В библиотеке", statistics?.inLibrary],
+            ["Не начато", statistics?.notStarted], ["В планах", statistics?.planned], ["Пройдено", statistics?.completed],
+            ["Играю", statistics?.inProgress], ["На паузе", statistics?.paused], ["Брошено", statistics?.dropped],
+            ["Xbox", copiesStats?.xboxGames], ["PC", copiesStats?.pcGames], ["Game Pass", copiesStats?.gamePassGames],
+            ["Steam", copiesStats?.steamGames], ["EA", copiesStats?.eaGames], ["Epic Games", copiesStats?.epicGames],
+            ["Ubisoft Connect", copiesStats?.ubisoftGames],
+            ["Игровое время", overview && `${Math.floor(sessionPlaytime / 60)} ч ${sessionPlaytime % 60} мин`],
+            ["Достижения Steam", copiesStats?.steamAchievements], ["Достижения Xbox", copiesStats?.xboxAchievements],
+            ["Gamerscore", copiesStats && `${copiesStats.gamerscore} G`],
+          ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}</dl></div>
+          <button type="button" className="secondary-button icon-button games-catalog-quality" disabled={loading || Boolean(error) || openingDialog} onClick={() => void openQuality()}><ListChecks aria-hidden="true" />Проверить библиотеку{qualityCount > 0 && <b>{qualityCount}</b>}</button>
         </aside>
       </section>
-      {visibleGames.some((game) => game.rawgSlug) && (
+      {visibleGames.some(({ game }) => game.rawgSlug) && (
         <a
           className="rawg-attribution rawg-catalog-attribution"
           href="https://rawg.io"
@@ -684,21 +546,21 @@ export function GamesPage() {
           </div>
           <button
             ref={sessionAddRef} type="button" className="primary-button games-catalog-session-add"
-            disabled={loading || Boolean(error) || syncingXbox || syncingSteamRecent || !Object.keys(library).length}
-            onClick={() => setEditingSession("new")}
+            disabled={loading || Boolean(error) || openingDialog || syncingXbox || syncingSteamRecent || !statistics?.inLibrary}
+            onClick={() => void openSession()}
           >
             + Добавить сессию
           </button>
         </div>
-        {!initialized ? loading ? <LoadingState message="Загружаем сессии…" compact /> : <p>Не удалось загрузить сессии.</p> : sessions.length === 0 ? (
+        {!overview ? loading ? <LoadingState message="Загружаем сессии…" compact /> : <p>Не удалось загрузить сессии.</p> : sessions.length === 0 ? (
           <p className="muted">Игровых сессий пока нет.</p>
         ) : (
           <div className="games-catalog-session-list">
-            {sessions.slice(0, 5).map((session) => (
+            {sessions.map((session) => (
               <button
                 key={session.id}
-                type="button" data-session-id={session.id} disabled={loading || syncingXbox || syncingSteamRecent}
-                onClick={() => setEditingSession(session)}
+                type="button" data-session-id={session.id} disabled={loading || openingDialog || syncingXbox || syncingSteamRecent}
+                onClick={() => void openSession(session)}
               >
                 <span>
                   <strong>{session.title}</strong>
@@ -721,15 +583,11 @@ export function GamesPage() {
       </section>
       {editing && (
         <GameForm
-          game={editing === "new" ? undefined : editing}
-          library={editing === "new" ? undefined : library[editing.id]}
+          game={editing === "new" ? undefined : editing.game}
+          library={editing === "new" ? undefined : editing.library}
           platforms={platforms}
           sources={sources}
-          progress={
-            editing !== "new" && library[editing.id]
-              ? xboxBase[library[editing.id].id]
-              : null
-          }
+          progress={editing === "new" ? null : editing.progress}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -757,8 +615,8 @@ export function GamesPage() {
       )}
       {editingSession && (
         <GameSessionForm
-          session={editingSession === "new" ? undefined : editingSession}
-          library={libraryEntries}
+          session={editingSession.session}
+          library={editingSession.library}
           onClose={() => setEditingSession(null)}
           onSaved={() => {
             setEditingSession(null);
@@ -766,13 +624,13 @@ export function GamesPage() {
           }}
         />
       )}
-      {qualityCheckOpen && (
+      {qualityRows && (
         <GameQualityDialog
           rows={qualityRows}
-          totalGames={new Set(libraryEntries.map((entry) => entry.contentId)).size}
-          onClose={() => setQualityCheckOpen(false)}
+          totalGames={statistics?.inLibrary ?? 0}
+          onClose={() => setQualityRows(null)}
           onOpenGame={(gameId) => {
-            setQualityCheckOpen(false);
+            setQualityRows(null);
             navigate(`/games/${gameId}`);
           }}
         />

@@ -16,7 +16,7 @@ export const bookFormatLabels: Record<BookFormat, string> = {
   AUDIOBOOK: 'Аудиокнига',
 }
 
-export const progressText = (book: Book) =>
+export const progressText = (book: Pick<Book, 'bookFormat' | 'currentMinute' | 'durationMinutes' | 'currentPage' | 'pageCount'>) =>
   book.bookFormat === 'AUDIOBOOK'
     ? `${book.currentMinute ?? 0} из ${book.durationMinutes ?? 0} мин.`
     : `${book.currentPage ?? 0} из ${book.pageCount ?? 0} стр.`

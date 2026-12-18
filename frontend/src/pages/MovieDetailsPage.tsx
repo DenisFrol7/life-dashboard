@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Pencil, Plus } from 'lucide-react'
-import { deleteMovieWatch, getLibrary, getMovie, getMovieWatches, updateMovieWatch, watchMovie, type LibraryEntry, type LibraryStatus, type Movie, type Watch } from '../api/movies'
+import { deleteMovieWatch, getLibraryProfile, getMovie, getMovieWatches, updateMovieWatch, watchMovie, type LibraryEntry, type LibraryStatus, type Movie, type Watch } from '../api/movies'
 import { ErrorState, LoadingState } from '../components/AsyncState'
 import { MovieForm } from '../components/MovieForm'
 import { MovieDialog } from '../components/MovieDialog'
@@ -40,12 +40,12 @@ function MovieDetails({ id }: { id: number }) {
 
   const load = useCallback(() => requests.run(async () => {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Некорректный идентификатор фильма')
-    const result = await Promise.all([getMovie(id), getLibrary(), getMovieWatches(id)])
+    const result = await Promise.all([getMovie(id), getLibraryProfile(id), getMovieWatches(id)])
     if (result[0].itemType !== 'MOVIE') throw new Error('Запрошенная запись не является фильмом')
     return result
   }, {
     onStart: () => { setLoading(true); setError(null) },
-    onSuccess: ([item, entries, history]) => { setMovie(item); setLibrary(entries.find(entry => entry.content.id === id)); setWatches(history) },
+    onSuccess: ([item, profile, history]) => { setMovie(item); setLibrary(profile && { ...profile, content: item }); setWatches(history) },
     onError: reason => setError(reason instanceof Error ? reason.message : 'Не удалось загрузить фильм'),
     onFinish: () => setLoading(false),
   }), [id, requests])

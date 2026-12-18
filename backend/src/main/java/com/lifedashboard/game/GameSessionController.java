@@ -17,6 +17,8 @@ public class GameSessionController {
     @GetMapping("/sessions")
     public List<GameSessionResponse> getAll(@RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to) { return service.getAll(from, to); }
+    @GetMapping("/content/{contentId}/sessions")
+    public List<GameSessionResponse> forGame(@PathVariable Long contentId) { return service.forGame(contentId); }
     @PostMapping("/library/{libraryId}/sessions")
     public ResponseEntity<GameSessionResponse> create(@PathVariable Long libraryId,
             @Valid @RequestBody GameSessionRequest request) {

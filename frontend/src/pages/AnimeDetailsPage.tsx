@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Check, ChevronDown, Pencil, Plus } from 'lucide-react'
-import { getViewingStructure, type Episode, type Season, type SeasonCompletion } from '../api/series'
-import { getAnimeDetails, type AnimeDetails } from '../api/anime'
+import { type Episode, type Season, type SeasonCompletion } from '../api/series'
+import { getAnimeView, type AnimeMetadata } from '../api/anime'
 import type { LibraryStatus, ReleaseStatus, Watch } from '../api/movies'
 import { AnimeForm } from '../components/AnimeForm'
 import { BulkEpisodeForm, EpisodeForm, SeasonCompletionForm, SeasonForm } from '../components/SeriesStructureForms'
@@ -29,7 +29,7 @@ export function AnimeDetailsPage() {
 function AnimeDetailsContent({ id }: { id: number }) {
   const navigate = useNavigate()
   const requests = useLatestRequest()
-  const [anime, setAnime] = useState<AnimeDetails | null>(null)
+  const [anime, setAnime] = useState<AnimeMetadata | null>(null)
   const [seasons, setSeasons] = useState<SeasonDetails[]>([])
   const [openSeasons, setOpenSeasons] = useState<Set<number>>(() => new Set())
   const [editing, setEditing] = useState(false)
@@ -49,12 +49,12 @@ function AnimeDetailsContent({ id }: { id: number }) {
 
   const load = useCallback(() => requests.run(async () => {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Некорректный идентификатор аниме')
-    const result = await Promise.all([getAnimeDetails(id), getViewingStructure(id)])
-    if (result[0].id !== id) throw new Error('Некорректный ответ при загрузке аниме')
+    const result = await getAnimeView(id)
+    if (result.anime.id !== id) throw new Error('Некорректный ответ при загрузке аниме')
     return result
   }, {
     onStart: () => { setLoading(true); setError(null) },
-    onSuccess: ([item, structure]) => { setAnime(item); setSeasons(structure.seasons) },
+    onSuccess: view => { setAnime(view.anime); setSeasons(view.seasons) },
     onError: reason => setError(reason instanceof Error ? reason.message : 'Не удалось загрузить аниме'),
     onFinish: () => setLoading(false),
   }), [id, requests])

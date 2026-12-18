@@ -22,6 +22,11 @@ public class GamePlaythroughService {
             UserGameRepository games, @Value("${app.default-user-id}") long userId) {
         this.playthroughs = playthroughs; this.sessions = sessions; this.games = games; this.userId = userId;
     }
+    public List<GamePlaythroughResponse> forGame(Long contentId) {
+        return playthroughs.findAllByLibraryEntryUserContentUserIdAndLibraryEntryUserContentContentIdOrderByCompletedAtDescIdDesc(
+                userId, contentId).stream().map(this::response).toList();
+    }
+
     public List<GamePlaythroughResponse> getAll(Long libraryId) {
         findGame(libraryId);
         return playthroughs.findAllByLibraryEntryIdAndLibraryEntryUserContentUserIdOrderByPlaythroughNumberDesc(

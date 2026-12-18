@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { createAnime, createShikimoriAnime, deleteAnime, previewShikimoriAnime, putAnimeLibrary, removeAnimeLibrary, searchShikimoriAnime, updateAnime, type AnimeDetails, type AnimeInput, type ShikimoriAnimeCandidate } from '../api/anime'
+import { createAnime, createShikimoriAnime, deleteAnime, previewShikimoriAnime, putAnimeLibrary, removeAnimeLibrary, searchShikimoriAnime, updateAnime, type AnimeMetadata, type AnimeInput, type ShikimoriAnimeCandidate } from '../api/anime'
 import type { LibraryInput, LibraryStatus, ReleaseStatus } from '../api/movies'
 import { getApiErrorMessage } from '../api/client'
 import { saveLibraryForm } from '../pages/libraryForm'
@@ -13,7 +13,7 @@ const statusLabels: Record<LibraryStatus, string> = { NOT_STARTED: 'Не нач�
 const releaseLabels: Record<ReleaseStatus, string> = { ANNOUNCED: 'Анонсировано', ONGOING: 'Выходит', RELEASED: 'Вышло', ENDED: 'Завершено', CANCELLED: 'Отменено' }
 const emptyAnime: AnimeInput = { title: '', originalTitle: null, releaseYear: null, description: null, coverUrl: null, releaseStatus: 'ONGOING' }
 const emptyLibrary: LibraryInput = { status: 'PLANNED', rating: null, favorite: false, startedAt: null, completedAt: null, personalNote: null }
-type Props = { anime?: AnimeDetails; returnFocusTo?: HTMLElement | null; onClose: () => void; onSaved: () => void; onDeleted?: () => void }
+type Props = { anime?: AnimeMetadata; returnFocusTo?: HTMLElement | null; onClose: () => void; onSaved: () => void; onDeleted?: () => void }
 
 export function AnimeForm({ anime, returnFocusTo, onClose, onSaved, onDeleted }: Props) {
   const { showToast } = useToast()

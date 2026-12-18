@@ -6,6 +6,7 @@ import com.lifedashboard.content.dto.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -17,14 +18,16 @@ public class AnimeService {
     private final ContentEpisodeRepository episodes;
     private final EpisodeWatchRepository watches;
     private final ContentService contentService;
+    private final ViewingService viewingService;
     private final long userId;
 
     public AnimeService(ContentItemRepository items, UserContentRepository library,
             ContentSeasonRepository seasons, ContentEpisodeRepository episodes,
-            EpisodeWatchRepository watches, ContentService contentService,
+            EpisodeWatchRepository watches, ContentService contentService, ViewingService viewingService,
             @Value("${app.default-user-id}") long userId) {
         this.items = items; this.library = library; this.seasons = seasons; this.episodes = episodes;
-        this.watches = watches; this.contentService = contentService; this.userId = userId;
+        this.watches = watches; this.contentService = contentService;
+        this.viewingService = viewingService; this.userId = userId;
     }
 
     @Transactional
@@ -43,6 +46,27 @@ public class AnimeService {
                         item.getEpisodeCount(), item.getWatchedEpisodeCount(), item.getWatchedMinutes())).toList();
     }
     public AnimeDetailsResponse get(Long id) { return details(findAnime(id)); }
+    public record AnimeMetadata(Long id, String title, String originalTitle, Integer releaseYear,
+            String description, String coverUrl, ReleaseStatus releaseStatus, UserContentStatus userStatus,
+            Short rating, boolean favorite, Instant startedAt, Instant completedAt, String personalNote) {
+        static AnimeMetadata from(ContentItem item, UserContent entry) {
+            return new AnimeMetadata(item.getId(), item.getTitle(), item.getOriginalTitle(), item.getReleaseYear(),
+                    item.getDescription(), item.getCoverUrl(), item.getReleaseStatus(), entry == null ? null : entry.getStatus(),
+                    entry == null ? null : entry.getRating(), entry != null && entry.isFavorite(),
+                    entry == null ? null : entry.getStartedAt(), entry == null ? null : entry.getCompletedAt(),
+                    entry == null ? null : entry.getPersonalNote());
+        }
+    }
+
+    public record AnimeView(AnimeMetadata anime, List<ViewingSeasonResponse> seasons) {}
+
+    public AnimeView view(Long id) {
+        return new AnimeView(metadata(findAnime(id)), viewingService.viewingStructure(id).seasons());
+    }
+
+    private AnimeMetadata metadata(ContentItem item) {
+        return AnimeMetadata.from(item, library.findByUserIdAndContentId(userId, item.getId()).orElse(null));
+    }
     @Transactional
     public AnimeDetailsResponse update(Long id, AnimeRequest request) {
         findAnime(id);
@@ -57,7 +81,6 @@ public class AnimeService {
     @Transactional public void removeFromLibrary(Long id) { findAnime(id); contentService.removeFromLibrary(id); }
 
     private AnimeDetailsResponse details(ContentItem item) {
-        UserContent entry = library.findByUserIdAndContentId(userId, item.getId()).orElse(null);
         Map<Long, List<ContentEpisode>> episodesBySeason = new HashMap<>();
         for (ContentEpisode episode : episodes.findAllByContentId(item.getId()))
             episodesBySeason.computeIfAbsent(episode.getSeason().getId(), ignored -> new ArrayList<>()).add(episode);
@@ -72,11 +95,10 @@ public class AnimeService {
                             return new AnimeEpisodeResponse(episode.getId(), episode.getEpisodeNumber(), episode.getTitle(),
                                     episode.getDurationMinutes(), episode.getReleaseDate(), count > 0, count); })
                         .toList())).toList();
-        return new AnimeDetailsResponse(item.getId(), item.getTitle(), item.getOriginalTitle(), item.getReleaseYear(),
-                item.getDescription(), item.getCoverUrl(), item.getReleaseStatus(), entry == null ? null : entry.getStatus(),
-                entry == null ? null : entry.getRating(), entry != null && entry.isFavorite(),
-                entry == null ? null : entry.getStartedAt(), entry == null ? null : entry.getCompletedAt(),
-                entry == null ? null : entry.getPersonalNote(), seasonResponses);
+        AnimeMetadata data = metadata(item);
+        return new AnimeDetailsResponse(data.id(), data.title(), data.originalTitle(), data.releaseYear(),
+                data.description(), data.coverUrl(), data.releaseStatus(), data.userStatus(),
+                data.rating(), data.favorite(), data.startedAt(), data.completedAt(), data.personalNote(), seasonResponses);
     }
     private ContentItem findAnime(Long id) {
         ContentItem item = items.findById(id)

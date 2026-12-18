@@ -12,6 +12,9 @@ location ^~ /api/books/covers/ {
 }
 
 location ~ ^/api(/|$) {
+    gzip on;
+    gzip_types application/json;
+    gzip_vary on;
     proxy_pass http://backend:8080;
     proxy_hide_header Cache-Control;
     add_header Cache-Control "no-store" always;

@@ -15,6 +15,10 @@ public class LibraryController {
     @GetMapping public List<LibraryEntryResponse> getAll(@RequestParam(required = false) UserContentStatus status) {
         return service.getLibrary(status);
     }
+    @GetMapping("/{contentId}") public ResponseEntity<LibraryProfileResponse> get(@PathVariable Long contentId) {
+        return service.getLibraryEntry(contentId).map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
     @PutMapping("/{contentId}") public LibraryEntryResponse put(@PathVariable Long contentId,
             @Valid @RequestBody LibraryEntryRequest request) { return service.putInLibrary(contentId, request); }
     @DeleteMapping("/{contentId}") public ResponseEntity<Void> remove(@PathVariable Long contentId) {

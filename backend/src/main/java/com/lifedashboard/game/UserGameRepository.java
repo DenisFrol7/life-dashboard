@@ -11,6 +11,10 @@ public interface UserGameRepository extends JpaRepository<UserGame, Long> {
            "and (:platformId is null or p.id=:platformId) order by g.id desc")
     List<UserGame> findLibrary(@Param("userId") Long userId, @Param("status") UserContentStatus status,
                                @Param("platformId") Long platformId);
+    @Query("select g from UserGame g join fetch g.userContent uc join fetch uc.content " +
+           "join fetch g.platform join fetch g.source where uc.user.id=:userId " +
+           "and uc.content.id = :contentId order by g.id desc")
+    List<UserGame> findLibraryForContent(@Param("userId") Long userId, @Param("contentId") Long contentId);
     Optional<UserGame> findByIdAndUserContentUserId(Long id, Long userId);
     Optional<UserGame> findBySteamAppIdAndUserContentUserId(Long steamAppId, Long userId);
     boolean existsByXboxTitleIdAndUserContentUserId(Long xboxTitleId, Long userId);

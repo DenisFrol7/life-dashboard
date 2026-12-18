@@ -1,11 +1,9 @@
 import { useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type { Game } from '../api/games'
+import type { GameQualityIssueKind, GameQualityRow } from '../api/games'
 import { MovieDialog } from './MovieDialog'
 import './GameQualityDialog.css'
 
-export type GameQualityIssueKind = 'RAWG' | 'COVER' | 'STEAM_LINK' | 'XBOX_LINK' | 'STEAM_PROGRESS' | 'XBOX_PROGRESS' | 'XBOX_DETAILS'
-export type GameQualityRow = { game: Game; issues: GameQualityIssueKind[] }
 const PAGE_SIZE = 50
 const issueLabels: Record<GameQualityIssueKind, string> = {
   RAWG: 'Нет RAWG', COVER: 'Нет вертикальной обложки', STEAM_LINK: 'Steam не привязан', XBOX_LINK: 'Xbox не привязан',

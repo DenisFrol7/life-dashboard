@@ -15,6 +15,8 @@ public class GamePlaythroughController {
     public GamePlaythroughController(GamePlaythroughService service) { this.service = service; }
     @GetMapping("/library/{libraryId}/playthroughs")
     public List<GamePlaythroughResponse> getAll(@PathVariable Long libraryId) { return service.getAll(libraryId); }
+    @GetMapping("/content/{contentId}/playthroughs")
+    public List<GamePlaythroughResponse> forGame(@PathVariable Long contentId) { return service.forGame(contentId); }
     @PostMapping("/library/{libraryId}/playthroughs")
     public ResponseEntity<GamePlaythroughResponse> create(@PathVariable Long libraryId,
             @Valid @RequestBody GamePlaythroughRequest request) {

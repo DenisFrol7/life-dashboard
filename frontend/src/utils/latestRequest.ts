@@ -10,13 +10,13 @@ export function createLatestRequest() {
   let active = true
 
   return {
-    async run<T>(request: () => Promise<T>, callbacks: RequestCallbacks<T>): Promise<void> {
+    async run<T>(request: (isCurrent: () => boolean) => Promise<T>, callbacks: RequestCallbacks<T>): Promise<void> {
       if (!active) return
       const requestVersion = ++version
       const isCurrent = () => active && requestVersion === version
       callbacks.onStart?.()
       try {
-        const value = await request()
+        const value = await request(isCurrent)
         if (isCurrent()) callbacks.onSuccess(value)
       } catch (reason) {
         if (isCurrent()) callbacks.onError(reason)

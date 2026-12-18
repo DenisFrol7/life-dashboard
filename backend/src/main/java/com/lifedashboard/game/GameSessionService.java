@@ -1,10 +1,10 @@
 package com.lifedashboard.game;
 
-import org.jspecify.annotations.NonNull;
 import com.lifedashboard.common.error.ResourceNotFoundException;
 import com.lifedashboard.common.error.InvalidRequestException;
 import com.lifedashboard.game.dto.*;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
@@ -30,7 +30,19 @@ public class GameSessionService {
         else if (from != null) result = sessions.findAllByLibraryEntryUserContentUserIdAndStartedAtGreaterThanEqualOrderByStartedAtDesc(userId, from);
         else if (to != null) result = sessions.findAllByLibraryEntryUserContentUserIdAndStartedAtLessThanOrderByStartedAtDesc(userId, to);
         else result = sessions.findAllByLibraryEntryUserContentUserIdOrderByStartedAtDesc(userId);
-        return result.stream().map((@NonNull GameSession session) -> response(session)).toList();
+        return result.stream().map(this::response).toList();
+    }
+
+    public List<GameSessionResponse> forGame(Long contentId) {
+        return sessions.findAllByLibraryEntryUserContentUserIdAndLibraryEntryUserContentContentIdOrderByStartedAtDescIdDesc(
+                userId, contentId).stream().map(this::response).toList();
+    }
+
+    public record SessionOverview(long totalMinutes, List<GameSessionResponse> recent) {}
+
+    public SessionOverview overview() {
+        var recent = sessions.findAllByLibraryEntryUserContentUserIdOrderByStartedAtDescIdDesc(userId, PageRequest.of(0, 5));
+        return new SessionOverview(sessions.totalMinutesForUser(userId), recent.stream().map(this::response).toList());
     }
     @Transactional
     public GameSessionResponse create(Long libraryId, GameSessionRequest request) {

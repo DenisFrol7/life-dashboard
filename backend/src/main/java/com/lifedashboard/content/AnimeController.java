@@ -13,9 +13,11 @@ import java.util.List;
 public class AnimeController {
     private final AnimeService service;
     private final ViewingService viewingService;
+    private final SerialCatalogPageService pages;
 
-    public AnimeController(AnimeService service, ViewingService viewingService) {
+    public AnimeController(AnimeService service, ViewingService viewingService, SerialCatalogPageService pages) {
         this.service = service; this.viewingService = viewingService;
+        this.pages = pages;
     }
     @PostMapping
     public ResponseEntity<AnimeDetailsResponse> create(@Valid @RequestBody AnimeRequest request) {
@@ -28,6 +30,14 @@ public class AnimeController {
         return service.getAll(releaseStatus, status);
     }
     @GetMapping("/{id}") public AnimeDetailsResponse get(@PathVariable Long id) { return service.get(id); }
+    @GetMapping("/{id}/view")
+    public AnimeService.AnimeView view(@PathVariable Long id) { return service.view(id); }
+    @GetMapping("/page")
+    public CatalogPage<SerialCatalogPageService.Card, SerialCatalogPageService.Statistics> page(
+            @RequestParam(required = false) String query, @RequestParam(required = false) UserContentStatus status,
+            @RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "50") int limit) {
+        return pages.page(ContentType.ANIME, query, status, new CatalogPage.Bounds(offset, limit));
+    }
     @PutMapping("/{id}") public AnimeDetailsResponse update(@PathVariable Long id,
             @Valid @RequestBody AnimeRequest request) { return service.update(id, request); }
     @DeleteMapping("/{id}") public ResponseEntity<Void> delete(@PathVariable Long id) {

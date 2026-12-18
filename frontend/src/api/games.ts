@@ -1,5 +1,6 @@
 import { apiRequest, ApiClientError } from "./client";
 import type { LibraryInput, LibraryStatus, ReleaseStatus } from "./movies";
+import { catalogParams, type CatalogPage } from "./catalog";
 
 export type Game = {
   id: number;
@@ -374,6 +375,48 @@ export type XboxAchievementGroupInput = Pick<
 
 export const getGameCatalog = () =>
   apiRequest<Game[]>("/api/content?type=GAME");
+export type CatalogGame = Pick<Game, "id" | "title" | "coverUrl" | "backgroundUrl" | "releaseYear" | "genre" | "rawgSlug"> & {
+  status: LibraryStatus | null; rating: number | null; favorite: boolean;
+};
+export type CatalogGameCopy = Pick<GameLibrary, "id" | "status"> & {
+  platform: Pick<Reference, "id" | "name">;
+  source: Pick<Reference, "id" | "name">;
+  xbox: Pick<XboxProgress, "totalAchievements" | "unlockedAchievements" | "achievementPercent" |
+    "totalGamerscore" | "earnedGamerscore" | "lastUpdatedAt"> | null;
+  steam: Pick<SteamLibrarySummary, "totalAchievements" | "unlockedAchievements" | "achievementPercent" | "lastSyncedAt"> | null;
+};
+export type GameCatalogOverview = {
+  catalog: {
+    total: number; inLibrary: number; notStarted: number; planned: number; completed: number; inProgress: number;
+    paused: number; dropped: number;
+  };
+  copies: {
+    xboxGames: number; xboxProgressGames: number; pcGames: number; gamePassGames: number; steamGames: number;
+    eaGames: number; epicGames: number; ubisoftGames: number; steamAchievements: number; xboxAchievements: number; gamerscore: number;
+  };
+  qualityCount: number;
+  sessions: { totalMinutes: number; recent: GameSession[] };
+};
+export type GameQualityIssueKind = "RAWG" | "COVER" | "STEAM_LINK" | "XBOX_LINK" | "STEAM_PROGRESS" | "XBOX_PROGRESS" | "XBOX_DETAILS";
+export type GameQualityRow = { game: Pick<Game, "id" | "title" | "coverUrl" | "releaseYear">; issues: GameQualityIssueKind[] };
+export const getGameCatalogPage = async (offset: number, limit: number, query: string, status: LibraryStatus | "",
+  platformId: string, sourceId: string) => {
+  const params = catalogParams(offset, limit, query, status);
+  if (/^[1-9]\d*$/.test(platformId)) params.set("platformId", platformId);
+  if (/^[1-9]\d*$/.test(sourceId)) params.set("sourceId", sourceId);
+  const page = await apiRequest<CatalogPage<{ game: CatalogGame; copies: CatalogGameCopy[] }>>(`/api/games/catalog?${params}`);
+  return { ...page, items: page.items.map(item => ({ ...item, id: item.game.id })) };
+};
+export const getGameCatalogOverview = () => apiRequest<GameCatalogOverview>("/api/games/catalog/overview");
+export const getGameQuality = () => apiRequest<GameQualityRow[]>("/api/games/catalog/quality");
+export const getGame = (id: number) =>
+  apiRequest<Game>(`/api/content/${id}`);
+export const getGameCopies = (id: number) =>
+  apiRequest<GameLibrary[]>(`/api/games/content/${id}/library`);
+export const getSessionsForGame = (id: number) =>
+  apiRequest<GameSession[]>(`/api/games/content/${id}/sessions`);
+export const getPlaythroughsForGame = (id: number) =>
+  apiRequest<GamePlaythrough[]>(`/api/games/content/${id}/playthroughs`);
 export const createGame = (input: GameInput) =>
   apiRequest<Game>("/api/content", {
     method: "POST",
@@ -449,6 +492,8 @@ export const getPlatforms = () =>
 export const getSources = () => apiRequest<Reference[]>("/api/games/sources");
 export const getGameLibrary = () =>
   apiRequest<GameLibrary[]>("/api/games/library");
+export const getGameLibraryCopy = (id: number) =>
+  apiRequest<GameLibrary>(`/api/games/library/${id}`);
 export const createGameLibrary = (contentId: number, input: GameLibraryInput) =>
   apiRequest<GameLibrary>(`/api/games/library/${contentId}`, {
     method: "POST",

@@ -1,5 +1,6 @@
 import { apiRequest } from './client'
 import type { LibraryInput, LibraryStatus, ReleaseStatus, Watch } from './movies'
+import { catalogParams, type CatalogPage } from './catalog'
 
 export type SeriesFormat = 'LIVE_ACTION' | 'ANIMATION'
 export type Series = { id: number; title: string; originalTitle: string | null; itemType: 'SERIES'; format: SeriesFormat; releaseYear: number | null; description: string | null; coverUrl: string | null; durationMinutes: number | null; releaseStatus: ReleaseStatus; genre: string | null; developer: string | null; releaseDate: string | null; xboxPlayAnywhere: boolean }
@@ -15,6 +16,14 @@ export type ViewingEpisode = Episode & { watches: Watch[] }
 export type ViewingSeason = Season & { completion?: SeasonCompletion; episodes: ViewingEpisode[] }
 export type ViewingStructure = { seasons: ViewingSeason[] }
 export type SeriesCatalogItem = Omit<Series, 'itemType' | 'xboxPlayAnywhere'> & { libraryId: number | null; userStatus: LibraryStatus | null; rating: number | null; favorite: boolean; startedAt: string | null; completedAt: string | null; personalNote: string | null; seasonCount: number; episodeCount: number; watchedEpisodeCount: number; watchedMinutes: number }
+export type SerialCard = Pick<SeriesCatalogItem, 'id' | 'title' | 'originalTitle' | 'releaseYear' | 'coverUrl' |
+  'releaseStatus' | 'genre' | 'userStatus' | 'rating' | 'favorite' | 'seasonCount' | 'episodeCount' | 'watchedEpisodeCount'>
+export type SerialCatalogStatistics = {
+  total: number; completed: number; inProgress: number; planned: number; paused: number; dropped: number;
+  watchedEpisodeCount: number; watchedMinutes: number;
+}
+export const getSeriesCatalogPage = (offset: number, limit: number, query: string, status: LibraryStatus | '') =>
+  apiRequest<CatalogPage<SerialCard, SerialCatalogStatistics>>(`/api/series/page?${catalogParams(offset, limit, query, status)}`)
 export type KinopoiskSeriesCandidate = { filmId: number; nameRu: string | null; nameOriginal: string | null; year: string | null; existingContentId: number | null }
 export type KinopoiskSeriesDetails = { filmId: number; title: string; originalTitle: string | null; releaseYear: number | null; description: string | null; coverUrl: string | null; releaseStatus: ReleaseStatus; genre: string | null; seasonCount: number; episodeCount: number; existingContentId: number | null }
 

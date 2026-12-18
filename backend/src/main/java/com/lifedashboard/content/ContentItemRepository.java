@@ -120,6 +120,22 @@ public interface ContentItemRepository extends JpaRepository<ContentItem, Long> 
             @Param("pageSize") int pageSize, @Param("offset") long offset);
 
     @Query(value = """
+            select c.id, c.title, c.original_title as "originalTitle", c.format,
+                   c.release_year as "releaseYear", c.cover_url as "coverUrl",
+                   c.duration_minutes as "durationMinutes", c.genre, uc.status as "userStatus",
+                   uc.rating, coalesce(uc.is_favorite, false) as favorite
+              from content_items c
+              left join user_content uc on uc.content_id = c.id and uc.user_id = :userId
+             where c.item_type = 'MOVIE' and
+            """ + MOVIE_CATALOG_FILTER + """
+             order by c.title, c.id
+             limit :pageSize offset :offset
+            """, nativeQuery = true)
+    List<MovieCatalogProjection> findMovieCards(@Param("userId") Long userId,
+            @Param("search") String search, @Param("status") String status,
+            @Param("pageSize") int pageSize, @Param("offset") int offset);
+
+    @Query(value = """
             select count(*) as "totalMovies", count(uc.id) as "inLibrary",
                    count(*) filter (where uc.status = 'COMPLETED') as completed,
                    count(*) filter (where uc.status = 'PLANNED') as planned,

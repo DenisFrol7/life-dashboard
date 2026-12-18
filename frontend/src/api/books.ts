@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import type { LibraryStatus } from "./movies";
+import { catalogParams, type CatalogPage } from "./catalog";
 
 export type BookFormat = "PAPER" | "EBOOK" | "AUDIOBOOK";
 export type ReadingSession = {
@@ -49,6 +50,15 @@ export type BookInput = {
   googleBooksId: string | null;
   isbn: string | null;
 };
+export type BookCard = Pick<Book, "id" | "title" | "author" | "bookFormat" | "pageCount" | "durationMinutes" |
+  "releaseYear" | "genre" | "coverUrl" | "libraryEntryId" | "status" | "rating" | "favorite" |
+  "currentPage" | "currentMinute" | "progressPercent">;
+export type BookCatalogStatistics = {
+  total: number; inLibrary: number; notStarted: number; inProgress: number; planned: number; completed: number;
+  paused: number; dropped: number; paper: number; ebook: number; audiobook: number; sessionCount: number; readingMinutes: number;
+};
+export const getBookCatalogPage = (offset: number, limit: number, query: string, status: LibraryStatus | "") =>
+  apiRequest<CatalogPage<BookCard, BookCatalogStatistics>>(`/api/books/page?${catalogParams(offset, limit, query, status)}`);
 export type GoogleBookCandidate = {
   googleBooksId: string;
   title: string;

@@ -15,10 +15,10 @@ import { useFormMutation } from "../hooks/useFormMutation";
 import { GameForm } from "../components/GameForm";
 import { GameSessionForm } from "../components/GameSessionForm";
 import {
-  getGameCatalog,
-  getGameLibrary,
-  getGamePlaythroughs,
-  getGameSessions,
+  getGame,
+  getGameCopies,
+  getPlaythroughsForGame,
+  getSessionsForGame,
   getPlatforms,
   getSources,
   getSteamProgress,
@@ -164,27 +164,20 @@ function GameDetailsContent({ contentId }: { contentId: number }) {
   const load = useCallback(() => requests.run(async () => {
       if (!Number.isSafeInteger(contentId) || contentId < 1)
         throw new Error("Некорректный идентификатор игры");
-      const [catalog, entries, allSessions, platformList, sourceList] =
+      const [selectedGame, gameLibraries, sessions, histories, platformList, sourceList] =
         await Promise.all([
-          getGameCatalog(),
-          getGameLibrary(),
-          getGameSessions(),
+          getGame(contentId),
+          getGameCopies(contentId),
+          getSessionsForGame(contentId),
+          getPlaythroughsForGame(contentId),
           getPlatforms(),
           getSources(),
         ]);
-      const selectedGame =
-        catalog.find((item) => item.id === contentId) ?? null;
-      const gameLibraries = entries.filter(
-        (item) => item.contentId === contentId,
-      );
-      if (!selectedGame) throw new Error("Игра не найдена");
-      const histories = await Promise.all(
-        gameLibraries.map((entry) => getGamePlaythroughs(entry.id)),
-      );
-      return { selectedGame, gameLibraries, platformList, sourceList, allSessions, histories };
+      if (selectedGame.itemType !== "GAME") throw new Error("Игра не найдена");
+      return { selectedGame, gameLibraries, platformList, sourceList, sessions, histories };
     }, {
       onStart: () => { setLoading(true); setError(null); },
-      onSuccess: ({ selectedGame, gameLibraries, platformList, sourceList, allSessions, histories }) => {
+      onSuccess: ({ selectedGame, gameLibraries, platformList, sourceList, sessions, histories }) => {
         setGame(selectedGame);
         setLibraries(gameLibraries);
         setSelectedLibraryId((current) =>
@@ -197,16 +190,8 @@ function GameDetailsContent({ contentId }: { contentId: number }) {
         );
         setPlatforms(platformList);
         setSources(sourceList);
-        setSessions(allSessions.filter((item) => item.contentId === contentId));
-        setPlaythroughs(
-          histories
-            .flat()
-            .sort(
-              (left, right) =>
-                new Date(right.completedAt).getTime() -
-                new Date(left.completedAt).getTime(),
-            ),
-        );
+        setSessions(sessions);
+        setPlaythroughs(histories);
       },
       onError: reason => setError(getApiErrorMessage(reason, "Не удалось загрузить игру")),
       onFinish: () => setLoading(false),

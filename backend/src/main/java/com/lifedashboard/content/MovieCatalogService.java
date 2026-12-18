@@ -11,6 +11,7 @@ import com.lifedashboard.content.dto.KinopoiskRatingsPreview;
 import com.lifedashboard.content.dto.KinopoiskRatingsImportResult;
 import com.lifedashboard.content.dto.KinopoiskMovieEnrichmentResult;
 import com.lifedashboard.content.dto.MovieCatalogPageResponse;
+import com.lifedashboard.content.dto.CatalogPage;
 import com.lifedashboard.data.DataTransferService;
 import com.lifedashboard.content.myshows.KinopoiskCatalogClient;
 import com.lifedashboard.content.myshows.KinopoiskLimitException;
@@ -49,11 +50,31 @@ public class MovieCatalogService {
         var pageItems = items.findMovieCatalogPage(userId, normalized, statusFilter, size, offset)
                 .stream().map(this::response).toList();
         var totals = items.movieCatalogStatistics(userId, normalized, statusFilter);
-        var statistics = new MovieCatalogPageResponse.Statistics(totals.getTotalMovies(),
-                totals.getInLibrary(), totals.getCompleted(), totals.getPlanned(),
-                totals.getLiveAction(), totals.getAnimation());
         return new MovieCatalogPageResponse(pageItems, page, size, totals.getTotalItems(),
-                offset + pageItems.size() < totals.getTotalItems(), statistics);
+                offset + pageItems.size() < totals.getTotalItems(), statistics(totals));
+    }
+
+    public record MovieCard(Long id, String title, String originalTitle, ContentFormat format, Integer releaseYear,
+            String coverUrl, Integer durationMinutes, String genre, UserContentStatus userStatus, Short rating,
+            boolean favorite) {}
+
+    public CatalogPage<MovieCard, MovieCatalogPageResponse.Statistics> cards(String query, UserContentStatus status,
+            CatalogPage.Bounds bounds) {
+        String normalized = Optional.ofNullable(normalize(query)).orElse("");
+        String statusFilter = status == null ? "" : status.name();
+        var cards = items.findMovieCards(userId, normalized, statusFilter, bounds.limit(), bounds.offset())
+                .stream().map(item -> new MovieCard(item.getId(), item.getTitle(), item.getOriginalTitle(),
+                        ContentFormat.valueOf(item.getFormat()), item.getReleaseYear(), item.getCoverUrl(),
+                        item.getDurationMinutes(), item.getGenre(),
+                        item.getUserStatus() == null ? null : UserContentStatus.valueOf(item.getUserStatus()),
+                        item.getRating(), Boolean.TRUE.equals(item.getFavorite()))).toList();
+        var totals = items.movieCatalogStatistics(userId, normalized, statusFilter);
+        return new CatalogPage<>(cards, totals.getTotalItems(), statistics(totals));
+    }
+
+    private MovieCatalogPageResponse.Statistics statistics(MovieCatalogStatisticsProjection totals) {
+        return new MovieCatalogPageResponse.Statistics(totals.getTotalMovies(), totals.getInLibrary(),
+                totals.getCompleted(), totals.getPlanned(), totals.getLiveAction(), totals.getAnimation());
     }
 
     private MovieCatalogResponse response(MovieCatalogProjection item) {

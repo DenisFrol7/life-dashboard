@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Check, ChevronDown, Pencil, Plus } from 'lucide-react'
-import { getViewingStructure, getSeriesById, getSeriesLibrary, type Episode, type Season, type Series, type SeriesLibraryEntry, type SeasonCompletion } from '../api/series'
-import type { LibraryStatus, ReleaseStatus, Watch } from '../api/movies'
+import { getViewingStructure, getSeriesById, type Episode, type Season, type Series, type SeriesLibraryEntry, type SeasonCompletion } from '../api/series'
+import { getLibraryProfile, type LibraryStatus, type ReleaseStatus, type Watch } from '../api/movies'
 import { SeriesForm } from '../components/SeriesForm'
 import { BulkEpisodeForm, EpisodeForm, SeasonCompletionForm, SeasonForm } from '../components/SeriesStructureForms'
 import { ErrorState, LoadingState } from '../components/AsyncState'
@@ -49,12 +49,12 @@ function SeriesDetails({ id }: { id: number }) {
 
   const load = useCallback(() => requests.run(async () => {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Некорректный идентификатор сериала')
-    const result = await Promise.all([getSeriesById(id), getSeriesLibrary(), getViewingStructure(id)])
+    const result = await Promise.all([getSeriesById(id), getLibraryProfile(id), getViewingStructure(id)])
     if (result[0].itemType !== 'SERIES') throw new Error('Запрошенная запись не является сериалом')
     return result
   }, {
     onStart: () => { setLoading(true); setError(null) },
-    onSuccess: ([item, entries, structure]) => { setSeries(item); setLibrary(entries.find(entry => entry.content.id === id)); setSeasons(structure.seasons) },
+    onSuccess: ([item, profile, structure]) => { setSeries(item); setLibrary(profile && { ...profile, content: item }); setSeasons(structure.seasons) },
     onError: reason => setError(reason instanceof Error ? reason.message : 'Не удалось загрузить сериал'),
     onFinish: () => setLoading(false),
   }), [id, requests])

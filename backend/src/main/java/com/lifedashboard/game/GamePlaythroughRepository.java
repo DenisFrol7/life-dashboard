@@ -5,6 +5,8 @@ import org.springframework.data.repository.query.Param;
 import java.util.*;
 
 public interface GamePlaythroughRepository extends JpaRepository<GamePlaythrough, Long> {
+    List<GamePlaythrough> findAllByLibraryEntryUserContentUserIdAndLibraryEntryUserContentContentIdOrderByCompletedAtDescIdDesc(
+            Long userId, Long contentId);
     List<GamePlaythrough> findAllByLibraryEntryIdAndLibraryEntryUserContentUserIdOrderByPlaythroughNumberDesc(
             Long libraryId, Long userId);
     Optional<GamePlaythrough> findByIdAndLibraryEntryUserContentUserId(Long id, Long userId);

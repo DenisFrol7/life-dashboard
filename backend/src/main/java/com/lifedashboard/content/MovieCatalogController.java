@@ -10,6 +10,7 @@ import com.lifedashboard.content.dto.KinopoiskRatingsPreview;
 import com.lifedashboard.content.dto.KinopoiskRatingsImportResult;
 import com.lifedashboard.content.dto.KinopoiskMovieEnrichmentResult;
 import com.lifedashboard.content.dto.MovieCatalogPageResponse;
+import com.lifedashboard.content.dto.CatalogPage;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
@@ -26,6 +27,12 @@ public class MovieCatalogController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) UserContentStatus status) {
         return service.getPage(page, size, query, status);
+    }
+    @GetMapping("/catalog")
+    public CatalogPage<MovieCatalogService.MovieCard, MovieCatalogPageResponse.Statistics> cards(
+            @RequestParam(required = false) String query, @RequestParam(required = false) UserContentStatus status,
+            @RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "50") int limit) {
+        return service.cards(query, status, new CatalogPage.Bounds(offset, limit));
     }
     @GetMapping("/kinopoisk/search") public List<KinopoiskMovieCandidate> searchKinopoisk(@RequestParam String query) { return service.searchKinopoisk(query); }
     @GetMapping("/kinopoisk/{filmId}") public KinopoiskMovieDetails previewKinopoisk(@PathVariable long filmId) { return service.previewKinopoisk(filmId); }

@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
@@ -75,6 +76,9 @@ public class ContentService {
         List<UserContent> entries = status == null ? libraryRepository.findAllByUserIdOrderByIdDesc(defaultUserId)
                 : libraryRepository.findAllByUserIdAndStatusOrderByIdDesc(defaultUserId, status);
         return entries.stream().map((@NonNull UserContent entry) -> toResponse(entry)).toList();
+    }
+    public Optional<LibraryProfileResponse> getLibraryEntry(Long contentId) {
+        return libraryRepository.findProfile(defaultUserId, contentId);
     }
     @Transactional
     public void removeFromLibrary(Long contentId) {
